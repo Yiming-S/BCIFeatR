@@ -4,3 +4,4 @@ BCIFeatR_.*\.tar\.gz$
 ^benchmarks$
 ^_pkgdown\.yml$
 ^docs$
+^LICENSE\.md$
