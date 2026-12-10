@@ -176,3 +176,7 @@ The Markov-switching VAR engine behind the `MSVAR` feature and the
 ## License
 
 MIT - see [LICENSE](LICENSE) for details.
+
+---
+
+**Author:** [Yiming Shen](https://yimings.com.cn) · ORCID [0009-0004-6282-3755](https://orcid.org/0009-0004-6282-3755) · Project page: [yimings.com.cn/portfolio/2026-r-package-bcifeatr/](https://yimings.com.cn/portfolio/2026-r-package-bcifeatr/)
