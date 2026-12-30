@@ -20,12 +20,20 @@ These examples use four channels sampled at 128 Hz.
 | `CSP` | Find spatial filters that emphasize class differences in variance. | Try `ncomps = 2L` per class pair. |
 | `FBCSP` | Keep separate spatial features for each band. | Add `ncomps = 2L` to the band settings. |
 | `FBCSSP` | Combine the band projections through a second CSP fit. | Use the same band settings and `ncomps = 2L` for both stages. |
+| `RW_FBCSP` | Learn spatial filters from Riemannian class means in each band. | Set `fs = 128` and `ncomps = 2L`. Trial weights are equal by default. |
+| `FB_TS` | Measure covariance in separate bands and windows. | Set `fs = 128` and `time_windows = list(c(0, .5), c(.5, 1))` for two halves. |
+| `TWSB` | Rank time windows and bands by validation accuracy. | Set `fs = 128`. The model keeps half the blocks by default. Use `folds` to group trials by session. |
 | `TS` | Compare channel covariances in a tangent space shared across trials. | Use `cov_type = "oas"` for shrinkage. |
 | `ACM_TS` | Include associations between channels at different times. | Use `order = 2L` and `delay = 1L` to add a copy shifted by one sample. |
 | `Riemannian` | Compare covariance representations with `TS`. | Set `cov_type = "oas"` and check the version notes below. |
 | `ATM` | Track transitions between channels during bursts of activity. | Try `z = 2` for the threshold and `bin = 1L` for single-sample bins. |
 | `MVAR` | Estimate how past channel values predict the next sample within a trial. | Set `order = 2L` for two lags. |
 | `MSVAR` | Model switching dynamics and extract one log likelihood per class. | Try two regimes (`M = 2L`) and one lag (`p = 1L`). |
+
+See the [filter-bank reference](reference/filter_bank_features.html) for the filter order,
+time units and output columns. To classify raw trials directly with 11 covariance
+means per class, use [`mf_train()`](reference/mf_train.html) and `predict()`.
+Check `model$diagnostics` for convergence and the trials excluded from each mean.
 
 ## Fit on training trials and reuse the transform
 
@@ -59,6 +67,19 @@ bands or component counts. Tune those choices within the training sessions.
 Refit on the pooled training trials and use the held-out labels only for
 scoring. The [motor imagery tutorial](articles/mi-decoding.html) shows
 how to fit a classifier.
+
+## Compare trial weights in RW_FBCSP
+
+`RW_FBCSP` uses equal trial weights by default (`weighting = "uniform"`).
+This skips pairwise distance calculations. Set `weighting = "distance"`
+to give less weight to trials far from others in the same class.
+Training then computes a distance for each pair of trials within each
+class and band. This step grows quadratically with class size.
+Both modes use Riemannian class
+means and the same log variance proportions. Compare them on training
+sessions before choosing the setting for a held-out session. Check
+`object$effective_n` for the effective trial count in each class and band.
+The smallest training rank across bands caps `ncomps`.
 
 ## Check the package version
 

@@ -28,7 +28,7 @@ articles:
 
 reference:
 - title: Training and testing
-  contents: [featEx4Train, featEx4Test]
+  contents: [featEx4Train, featEx4Test, filter_bank_features]
 - title: Spatial and temporal filters
   contents: [multiclass_csp, prepare_csp_filters, apply_csp_filters, FBCSP, FBCSSP, build_bandpass_bank, freqBank, freqBandSelect, splitTimeRange]
 - title: Signal features
@@ -44,7 +44,7 @@ reference:
   - msvar_predict
   - matches("csp_msvar")
 - title: Classification and feature selection
-  contents: [mdm_train, predict.mdm, mdm_predict, multiclass_EL, fisher, fisher_lda, pca, variable_selection, mibif]
+  contents: [mdm_train, predict.mdm, mdm_predict, mf_train, predict.mf, multiclass_EL, fisher, fisher_lda, pca, variable_selection, mibif]
 - title: Multi-view fusion
   contents: [mcca_train, mcca_transform]
 - title: Avalanche transition matrices

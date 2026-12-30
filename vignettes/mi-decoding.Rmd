@@ -79,6 +79,45 @@ sapply(names(specs), function(f)
   ncol(featEx4Train(train$x, train$y, f, specs[[f]])$features))
 ```
 
+## Comparing time windows and bands
+
+Here both transforms use the same two frequency bands and two overlapping
+windows. With eight channels each block yields 36 features. The selector
+ranks the four blocks by validation accuracy on the training trials and
+keeps two. The test call takes only the fitted object and the test signals.
+
+```{r blocks}
+blocks <- list(fs = 128, frequency_bands = list(c(8, 13), c(18, 26)),
+               time_windows = list(c(0, .75), c(.25, 1)),
+               cov_type = "moment", filter_scope = "trial")
+fb <- feat_ex_train(train$x, train$y, "FB_TS", blocks)
+tw <- feat_ex_train(train$x, train$y, "TWSB", blocks)
+tw$object$selection$scores
+unique(tw$object$coordinates[c("block", "low_hz", "high_hz", "start", "end")])
+stopifnot(ncol(fb$features) == 144, ncol(feat_ex_test(test$x, tw$object)) == 72)
+```
+
+## Comparing trial weights in RW_FBCSP
+
+`RW_FBCSP` uses equal trial weights by default (`weighting = "uniform"`).
+The effective trial count in each band equals the number of training
+trials in that class. Set `weighting = "distance"` to give less weight
+to trials far from others in the same class. Both modes fit Riemannian
+class means and reuse the learned spatial filters on test trials.
+
+```{r weighted}
+rw_params <- list(fs = 128, frequency_bands = blocks$frequency_bands,
+                  order = 3L, ncomps = 2L)
+rw <- feat_ex_train(train$x, train$y, "RW_FBCSP", rw_params)
+rw$object$weighting
+rw$object$effective_n
+rw_params$weighting <- "distance"
+weighted <- feat_ex_train(train$x, train$y, "RW_FBCSP", rw_params)
+weighted$object$effective_n
+stopifnot(rw$object$weighting == "uniform",
+          weighted$object$weighting == "distance")
+```
+
 ## A classifier and accuracy
 
 The package ships lightweight classifiers with a uniform `predict()` interface.
@@ -92,7 +131,17 @@ pred <- predict(m, test$x)                 # class factor
 mean(pred == test$y)                       # accuracy
 ```
 
-Or pair any extracted feature with a downstream classifier:
+The means field classifier fits 11 power means for each class. In this
+binary task, discriminant analysis uses 22 squared distances per trial.
+
+```{r means-field}
+field <- mf_train(train$x, train$y)
+stopifnot(all(field$diagnostics$converged))
+dim(predict(field, test$x, type = "features"))
+mean(predict(field, test$x) == test$y)
+```
+
+You can also pair extracted features with a downstream classifier.
 
 ```{r elastic-net}
 fit <- featEx4Train(train$x, train$y, "TS", list(cov_type = "oas"))

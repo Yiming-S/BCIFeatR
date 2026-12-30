@@ -1,19 +1,20 @@
 ## Submission summary
 
 BCIFeatR is a feature-extraction toolkit for EEG-based brain-computer interfaces
-(CSP/FBCSP/FBCSSP, Riemannian tangent space, band-power, Hjorth, AR/MSVAR
-features, MDM and MSVAR classifiers, MCCA fusion, SimAM attention).
+(CSP, filter banks, weighted spatial filters, tangent space, time and band
+selection, band power, Hjorth and VAR features, MDM, MF and MSVAR classifiers,
+MCCA fusion and SimAM attention).
 
 ## Test environments
 
-* Local check of BCIFeatR 0.3.7 on macOS 27.2.1, arm64, R 4.4.2.
+* Local check of BCIFeatR 0.4.0 on macOS 27.2.1, arm64, R 4.4.2.
 
 ## R CMD check results
 
 0 errors | 0 warnings | 0 notes
 
-* `R CMD check BCIFeatR_0.3.7.tar.gz` completed with status OK, including
-  929 passing test assertions, examples and vignette rebuilding.
+* `R CMD check BCIFeatR_0.4.0.tar.gz` completed with status OK, including
+  1,266 passing test assertions, examples and vignette rebuilding.
 
 ## Downstream dependencies
 

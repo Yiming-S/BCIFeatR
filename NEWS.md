@@ -1,3 +1,22 @@
+# BCIFeatR 0.4.0
+
+* `FB_TS` estimates separate tangent references for each time window and
+  frequency band. The fitted object records the source of every column.
+* `TWSB` evaluates blocks with regularized softmax regression on inner
+  training splits. It refits the retained blocks on the entire training set.
+* `RW_FBCSP` uses equal trial weights by default (`weighting = "uniform"`)
+  when estimating each band's Riemannian class means. Set
+  `weighting = "distance"` to downweight trials far from others in their class.
+  Each fitted object records weights and effective sample sizes.
+  It excludes directions with no training power before regularization.
+  Odd component counts use the more discriminative remaining spectral end.
+* Affine-invariant distances and logarithmic maps use a matrix
+  factorization when whitening would lose precision in small eigenvalues.
+  This also applies to the class means in `RW_FBCSP` and `mf_train()`.
+* `mf_train()` fits a Riemannian means field and an LDA classifier.
+  `predict()` returns labels, scores, distances or squared-distance features.
+* The 13 earlier feature methods retain their existing defaults.
+
 # BCIFeatR 0.3.7
 
 * `csp_msvar_train()` learns CSP filters and per-component training scales

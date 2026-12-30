@@ -31,7 +31,7 @@ feat_ex_train(
 \item{y}{Labels aligned with \code{x}; can be NULL only for ATM.}
 
 \item{feature}{One of logvar/logvar_pca/CSP/FBCSP/FBCSSP/TS/ACM_TS/Riemannian/
-ATM/bandpower/Hjorth/MVAR/MSVAR.}
+ATM/bandpower/Hjorth/MVAR/MSVAR/FB_TS/TWSB/RW_FBCSP.}
 
 \item{params}{Feature-specific parameter list. For SPD-based features (\code{TS},
 \code{ACM_TS}, \code{Riemannian}) the optional field \code{params$metric} selects the
@@ -46,7 +46,12 @@ trial covariances for one session in training order, without preprocessing
 or SimAM. By default they are checked against the named estimator.
 Use \code{skip_validation = TRUE} to reuse a previously verified cache without
 recomputing it. For \code{FBCSSP}, \code{ncomps} accepts one count or two stage counts.
-For \code{MSVAR}, \code{normalization} is \code{"trial"} or \code{"training"}. See \code{\link[=msvar_train]{msvar_train()}}.}
+For \code{MSVAR}, \code{normalization} is \code{"trial"} or \code{"training"}. See \code{\link[=msvar_train]{msvar_train()}}.
+For \code{FB_TS}, \code{TWSB} and \code{RW_FBCSP}, supply \code{fs} in Hz.
+\code{RW_FBCSP} uses equal trial weights by default (\code{weighting = "uniform"}).
+Set \code{weighting = "distance"} for within-class distance weighting. See
+\link{filter_bank_features} for windows, frequency bands, reference matrices,
+trial weights, optional settings and examples.}
 
 \item{epsilon}{Relative eigenvalue floor for SPD operations, stored for testing.}
 

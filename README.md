@@ -68,6 +68,9 @@ remotes::install_github("Yiming-S/BCIFeatR", dependencies = TRUE)
 | `CSP` | Common Spatial Patterns |
 | `FBCSP` | Filter-Bank CSP |
 | `FBCSSP` | Per-band CSP followed by a second CSP on the concatenated projections |
+| `RW_FBCSP` | Learn per-band spatial filters from Riemannian class means with equal or distance-based trial weights |
+| `FB_TS` | Map each time window and frequency band at its own covariance reference |
+| `TWSB` | Select time windows and bands by validation accuracy within training |
 | `TS` | Tangent-space projection from covariance matrices |
 | `ACM_TS` | Augmented Covariance Matrix plus tangent space |
 | `Riemannian` | Whitened log map at a fitted reference, with optional filtering |
@@ -109,6 +112,41 @@ multi_fit <- feat_ex_train(
 )
 ```
 
+## Working with frequency bands and time windows
+
+```r
+params <- list(fs = 250, frequency_bands = list(c(8, 12), c(12, 24)),
+               time_windows = list(c(0, 1), c(0, .5), c(.5, 1)),
+               filter_scope = "trial", cov_type = "moment")
+full <- feat_ex_train(x_train, y_train, "FB_TS", params)
+selected <- feat_ex_train(x_train, y_train, "TWSB", params)
+selected$object$selection$scores
+selected$object$coordinates
+held_out <- feat_ex_test(x_test, selected$object)
+```
+
+This example uses the whole trial and its two halves. Both models filter the
+whole trial before splitting. By default, `FB_TS` filters inside each window.
+`TWSB` ranks blocks with five inner folds and refits the retained blocks on
+all training trials. Use one fold ID per training trial to keep sessions
+together. See `?filter_bank_features` for the defaults and the alternative
+`RW_FBCSP` spatial filters.
+
+`RW_FBCSP` gives trials within each class equal weight by default
+(`weighting = "uniform"`). This skips pairwise distance calculations.
+Set `weighting = "distance"` to downweight trials far from other members
+of their class. Both modes estimate Riemannian class means and spatial
+filters from the training trials only. Each band needs at least two
+independent signal directions.
+
+```r
+rw <- feat_ex_train(x_train, y_train, "RW_FBCSP", list(fs = 250))
+rw$object$weighting  # "uniform"
+weighted <- feat_ex_train(x_train, y_train, "RW_FBCSP",
+                          list(fs = 250, weighting = "distance"))
+weighted$object$effective_n
+```
+
 ## Classifiers
 
 BCIFeatR includes lightweight classifiers for package-level experiments and
@@ -119,6 +157,12 @@ baselines.
 mdm <- mdm_train(x_train, y_train, metric = "logeuclid")
 y_hat <- predict(mdm, x_test)
 dists <- predict(mdm, x_test, type = "distance")
+
+# Riemannian means field, 11 power means per class
+field <- mf_train(x_train, y_train)
+y_hat <- predict(field, x_test)
+squared_distances <- predict(field, x_test, type = "features")
+field$diagnostics
 
 # Learn CSP filters and per-component scales from the training trials
 joint <- csp_msvar_train(x_train, y_train, M = 2L, p = 1L)
@@ -180,7 +224,7 @@ fit <- feat_ex_train(
 ## Real-data validation
 
 The historical cross-session benchmark used Zhou2016 and BNCI2014-004.
-The following results predate the 0.3.5–0.3.7 changes. Values are mean
+The following results predate the 0.3.5–0.4.0 changes. Values are mean
 balanced accuracy and between-subject standard deviation.
 
 | Dataset | Protocol | Best method | Best balanced accuracy |

@@ -184,3 +184,12 @@ freqBandSelect <- function(x, y, fs,
   
   list(freqrange = c(freq[f0], freq[f1]), freqgrid = freq, trials = trials)
 }
+
+.stable_bandpass_bank <- function(fs, bands, order) {
+  # Retain the package's standard low-order filtering path. For the
+  # paper's order six, use cascaded second-order sections for stability.
+  if (order <= 3L) return(build_bandpass_bank(fs, bands, order))
+  lapply(bands, function(band) {
+    gsignal::butter(order, band / (fs / 2), type = "pass", output = "Sos")
+  })
+}

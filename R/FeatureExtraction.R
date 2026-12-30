@@ -536,7 +536,7 @@
       for (i in seq_along(x)) {
         .validate_trial_list(x[[i]], sprintf("x[[%d]]", i))
         .validate_labels(y[[i]], length(x[[i]]), sprintf("y[[%d]]", i), allow_null = (feature == "ATM"))
-        if (feature %in% c("CSP", "FBCSP", "FBCSSP", "MSVAR") &&
+        if (feature %in% c("CSP", "FBCSP", "FBCSSP", "RW_FBCSP", "TWSB", "MSVAR") &&
             !is.null(y[[i]]) && length(unique(y[[i]])) < 2L) {
           stop(sprintf("%s requires at least two classes in y[[%d]].", feature, i))
         }
@@ -545,7 +545,7 @@
   } else {
     .validate_trial_list(x, "x")
     .validate_labels(y, length(x), "y", allow_null = (feature == "ATM"))
-    if (feature %in% c("CSP", "FBCSP", "FBCSSP") && !is.null(y) && length(unique(y)) < 2L) {
+    if (feature %in% c("CSP", "FBCSP", "FBCSSP", "RW_FBCSP", "TWSB") && !is.null(y) && length(unique(y)) < 2L) {
       stop(sprintf("%s requires at least two classes in y.", feature))
     }
   }
@@ -672,7 +672,7 @@
 #' @param x Trial list or session list.
 #' @param y Labels aligned with `x`; can be NULL only for ATM.
 #' @param feature One of logvar/logvar_pca/CSP/FBCSP/FBCSSP/TS/ACM_TS/Riemannian/
-#'   ATM/bandpower/Hjorth/MVAR/MSVAR.
+#'   ATM/bandpower/Hjorth/MVAR/MSVAR/FB_TS/TWSB/RW_FBCSP.
 #' @param params Feature-specific parameter list. For SPD-based features (`TS`,
 #'   `ACM_TS`, `Riemannian`) the optional field `params$metric` selects the
 #'   tangent-space reference metric (`"euclid"` default, `"logeuclid"`,
@@ -687,6 +687,11 @@
 #'   Use `skip_validation = TRUE` to reuse a previously verified cache without
 #'   recomputing it. For `FBCSSP`, `ncomps` accepts one count or two stage counts.
 #'   For `MSVAR`, `normalization` is `"trial"` or `"training"`. See [msvar_train()].
+#'   For `FB_TS`, `TWSB` and `RW_FBCSP`, supply `fs` in Hz.
+#'   `RW_FBCSP` uses equal trial weights by default (`weighting = "uniform"`).
+#'   Set `weighting = "distance"` for within-class distance weighting. See
+#'   [filter_bank_features] for windows, frequency bands, reference matrices,
+#'   trial weights, optional settings and examples.
 #' @param epsilon Relative eigenvalue floor for SPD operations, stored for testing.
 #' @param simplify Whether to unwrap a single-session return to a single object.
 #' @param skip_validation When `TRUE`, bypasses the per-trial finiteness and
@@ -709,7 +714,7 @@ featEx4Train <- function(x, y, feature,
 
   .assert_runtime_dependencies()
   valid_features <- c("logvar", "logvar_pca", "CSP", "FBCSP", "FBCSSP",
-                      "TS", "ACM_TS", "Riemannian", "ATM",
+                      "TS", "ACM_TS", "Riemannian", "ATM", "FB_TS", "TWSB", "RW_FBCSP",
                       "bandpower", "Hjorth", "MVAR", "MSVAR")
   feature <- match.arg(feature, valid_features)
   params <- .validate_feature_params(feature, params)
@@ -797,6 +802,15 @@ featEx4Train <- function(x, y, feature,
       obj <- list(filter = csp_info$filter, fs = fs,
                   frequency_bands = frequency_bands, order = order,
                   channels = ch, mode = mode)
+
+    } else if (feature %in% c("FB_TS", "TWSB", "RW_FBCSP")) {
+      fit <- if (feature %in% c("FB_TS", "TWSB")) {
+        .fb_fit(session_x_proc, session_y, params, epsilon, feature == "TWSB", session_x_att)
+      } else {
+        .rw_fbcsp_fit(session_x_proc, session_y, params, epsilon)
+      }
+      feats <- fit$features
+      obj <- fit$object
 
     } else if (feature %in% c("TS", "ACM_TS", "Riemannian")) {
       if (feature == "ACM_TS") {
@@ -925,7 +939,7 @@ featEx4Test <- function(x, object, feature = NULL, epsilon = NULL,
     feature <- if (is.null(fitted)) "logvar" else fitted
   }
   feature <- match.arg(feature, c("logvar", "logvar_pca", "CSP", "FBCSP", "FBCSSP",
-                                  "TS", "ACM_TS", "Riemannian", "ATM",
+                                  "TS", "ACM_TS", "Riemannian", "ATM", "FB_TS", "TWSB", "RW_FBCSP",
                                   "bandpower", "Hjorth", "MVAR", "MSVAR"))
   if (!is.null(fitted) && !identical(feature, fitted)) {
     stop(sprintf("Test feature '%s' does not match training method '%s'.", feature, fitted))
@@ -974,6 +988,12 @@ featEx4Test <- function(x, object, feature = NULL, epsilon = NULL,
     feats <- .csp_bank_features(x_proc, object$filter, object$fs,
                                 object$frequency_bands, object$order,
                                 object$channels, object$mode)
+
+  } else if (feature %in% c("FB_TS", "TWSB")) {
+    feats <- .fb_transform(x_proc, object, epsilon)
+
+  } else if (feature == "RW_FBCSP") {
+    feats <- .rw_fbcsp_transform(x_proc, object, epsilon)
 
   } else if (feature %in% c("TS", "ACM_TS", "Riemannian")) {
     if (feature == "ACM_TS") {

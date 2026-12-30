@@ -1,18 +1,20 @@
 Package: BCIFeatR
 Title: Feature Extraction Toolkit for Brain-Computer Interfaces
-Version: 0.3.7
+Version: 0.4.0
 Authors@R:
     person("Yiming", "Shen", role = c("aut", "cre"),
            email = "yiming.shen001@umb.edu")
 Description: A comprehensive feature extraction library for EEG-based
     brain-computer interfaces. Implements Common Spatial Patterns (CSP,
-    FBCSP, FBCSSP), Riemannian geometry on SPD manifolds (tangent space,
-    geodesic filtering, FGDA), Augmented Covariance Matrices (ACM),
+    FBCSP, FBCSSP, RW-FBCSP), Riemannian geometry on SPD manifolds
+    (tangent space, multi-window filter banks, temporal and spectral
+    selection, geodesic filtering, FGDA), Augmented Covariance Matrices (ACM),
     Avalanche Transition Matrices (ATM), band-power, Hjorth, autoregressive
     (MVAR) and Markov-switching VAR (MSVAR) features, plus log-variance
     features. Includes lightweight classifiers (Riemannian Minimum Distance
-    to Mean and a generative MSVAR model), multiset CCA feature fusion, and
-    parameter-free SimAM attention. Provides a unified train/test dispatcher
+    to Mean, Riemannian Means Field and a generative MSVAR model), multiset
+    CCA feature fusion, and parameter-free SimAM attention. Provides a unified
+    train/test dispatcher
     with preprocessing, input validation, and metadata tracking.
 License: MIT + file LICENSE
 URL: https://github.com/Yiming-S/BCIFeatR, https://yiming-s.github.io/BCIFeatR/
@@ -46,11 +48,15 @@ Collate:
     'classifiers.R'
     'compute_ATM.R'
     'csp_msvar.R'
+    'fb_ts.R'
     'feature_selection.R'
     'hjorth.R'
     'mcca.R'
+    'mf.R'
     'msvar.R'
     'msvar_engine.R'
+    'rw_fbcsp.R'
     'simAM.R'
+    'twsb.R'
     'utils_logvar.R'
     'var_features.R'

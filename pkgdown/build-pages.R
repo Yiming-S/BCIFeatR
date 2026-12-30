@@ -122,6 +122,10 @@ build <- function(src, dev = FALSE) {
   required <- c("index.html", "reference/index.html", "reference/csp_msvar_train.html",
                 "articles/mi-decoding.html", "reference/figures/csp-example.svg",
                 "ALGORITHM_SELECTION_GUIDE.html", "news/index.html", "authors.html")
+  if (package_version(version_of(src)) >= "0.4.0") {
+    required <- c(required, "reference/filter_bank_features.html",
+                  "reference/mf_train.html", "reference/predict.mf.html")
+  }
   stopifnot(all(file.exists(file.path(pkg$dst_path, required))))
   text <- xml2::xml_text(xml2::read_html(file.path(pkg$dst_path, "index.html")))
   stopifnot(grepl(paste("Version", version_of(src)), text, fixed = TRUE))

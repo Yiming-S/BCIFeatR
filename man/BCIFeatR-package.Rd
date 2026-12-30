@@ -6,7 +6,7 @@
 \alias{BCIFeatR-package}
 \title{BCIFeatR: Feature Extraction Toolkit for Brain-Computer Interfaces}
 \description{
-A comprehensive feature extraction library for EEG-based brain-computer interfaces. Implements Common Spatial Patterns (CSP, FBCSP, FBCSSP), Riemannian geometry on SPD manifolds (tangent space, geodesic filtering, FGDA), Augmented Covariance Matrices (ACM), Avalanche Transition Matrices (ATM), band-power, Hjorth, autoregressive (MVAR) and Markov-switching VAR (MSVAR) features, plus log-variance features. Includes lightweight classifiers (Riemannian Minimum Distance to Mean and a generative MSVAR model), multiset CCA feature fusion, and parameter-free SimAM attention. Provides a unified train/test dispatcher with preprocessing, input validation, and metadata tracking.
+A comprehensive feature extraction library for EEG-based brain-computer interfaces. Implements Common Spatial Patterns (CSP, FBCSP, FBCSSP, RW-FBCSP), Riemannian geometry on SPD manifolds (tangent space, multi-window filter banks, temporal and spectral selection, geodesic filtering, FGDA), Augmented Covariance Matrices (ACM), Avalanche Transition Matrices (ATM), band-power, Hjorth, autoregressive (MVAR) and Markov-switching VAR (MSVAR) features, plus log-variance features. Includes lightweight classifiers (Riemannian Minimum Distance to Mean, Riemannian Means Field and a generative MSVAR model), multiset CCA feature fusion, and parameter-free SimAM attention. Provides a unified train/test dispatcher with preprocessing, input validation, and metadata tracking.
 }
 \seealso{
 Useful links:

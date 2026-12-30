@@ -43,10 +43,22 @@
        inv_sqrt = e$vectors %*% (t(e$vectors) / d))
 }
 
-# Whitened spectra are dimensionless. Covariances were regularized before
-# whitening, so only guard against small roundoff errors here.
-.whitened_logs <- function(values) {
-  log(pmax(values, .Machine$double.eps * max(values)))
+# All callers supply an already regularized matrix. Whitening can square
+# the condition number, so a second eigenvalue floor would bias the log.
+.whitened_log_eigen <- function(A, W, product = W %*% A %*% W) {
+  C <- (product + t(product)) / 2
+  if (all(is.finite(C))) {
+    e <- eigen(C, symmetric = TRUE)
+    if (e$values[nrow(C)] > sqrt(.Machine$double.eps) * e$values[1L]) {
+      return(list(logs = log(e$values), vectors = e$vectors))
+    }
+  }
+  .factor_log_spectrum(A, W, vectors = TRUE)
+}
+
+.whitened_log_matrix <- function(A, W, product = W %*% A %*% W) {
+  e <- .whitened_log_eigen(A, W, product)
+  e$vectors %*% (t(e$vectors) * e$logs)
 }
 
 .cov_array <- function(x) {
@@ -131,9 +143,7 @@ riemannian_mean <- function(cov_matrices, max_iterations = 30, epsilon = 1e-5,
     W <- roots$inv_sqrt
     S <- matrix(0, n, n)
     for (i in seq_len(m)) {
-      C <- W %*% cov_matrices[, , i] %*% W
-      e <- eigen((C + t(C)) / 2, symmetric = TRUE)
-      S <- S + e$vectors %*% (t(e$vectors) * .whitened_logs(e$values))
+      S <- S + .whitened_log_matrix(matrix(cov_matrices[, , i], n, n), W)
     }
     S <- S / m
     list(roots = roots, S = S, norm = sqrt(sum(S * S)))
@@ -179,10 +189,7 @@ log_map <- function(P_omega, P_i, eps = 1e-12) {
     inv_sqrt_P <- .spd_roots(P_omega, eps)$inv_sqrt
   }
   Pi   <- .regularize_cov(P_i, eps)
-  W    <- inv_sqrt_P %*% Pi %*% inv_sqrt_P
-  eigW <- eigen((W + t(W)) / 2, symmetric = TRUE)
-  VW   <- eigW$vectors
-  L <- VW %*% (t(VW) * .whitened_logs(eigW$values))
+  L <- .whitened_log_matrix(Pi, inv_sqrt_P)
   (L + t(L)) / 2
 }
 
@@ -321,8 +328,30 @@ riemannian_distance <- function(A, B, eps = 1e-12) {
 
 .distance_to_reference <- function(A, inv_sqrt_B) {
   W <- inv_sqrt_B %*% A %*% inv_sqrt_B
-  ew <- eigen((W + t(W)) / 2, symmetric = TRUE, only.values = TRUE)$values
-  sqrt(sum(.whitened_logs(ew)^2))
+  W <- (W + t(W)) / 2
+  if (all(is.finite(W))) {
+    ew <- eigen(W, symmetric = TRUE, only.values = TRUE)$values
+    if (ew[length(ew)] > sqrt(.Machine$double.eps) * ew[1L]) {
+      return(sqrt(sum(log(ew)^2)))
+    }
+  }
+
+  sqrt(sum(.factor_log_spectrum(A, inv_sqrt_B, vectors = FALSE)$logs^2))
+}
+
+.factor_log_spectrum <- function(A, inv_sqrt_B, vectors) {
+  # W is the Gram matrix of chol(A) %*% B^(-1/2). Its smallest eigenvalues
+  # can lose most of their precision or be rounded to zero. Work on the
+  # factor directly, restoring both scale factors in log units.
+  a <- max(abs(A))
+  b <- max(abs(inv_sqrt_B))
+  R <- tryCatch(chol(A / a), error = function(e) {
+    # At the machine-precision floor the reconstructed covariance may no
+    # longer be positive definite to Cholesky precision.
+    .spd_roots(A / a, .Machine$double.eps)$sqrt
+  })
+  s <- svd(R %*% (inv_sqrt_B / b), nu = 0L, nv = if (vectors) ncol(A) else 0L)
+  list(logs = 2 * log(s$d) + log(a) + 2 * log(b), vectors = s$v)
 }
 
 #' Map SPD matrices to upper-triangular tangent-space vectors.
@@ -374,10 +403,8 @@ map_2_tangent_space <- function(cov_matrices, epsilon = 1e-12, P_omega = NULL,
 
   S <- matrix(NA_real_, nrow = d, ncol = n_trials)
   for (i in seq_len(n_trials)) {
-    Wi <- (W_arr[, , i] + t(W_arr[, , i])) / 2
-    eigW <- eigen(Wi, symmetric = TRUE)
-    lam  <- .whitened_logs(eigW$values)
-    L    <- eigW$vectors %*% (t(eigW$vectors) * lam)
+    L <- .whitened_log_matrix(matrix(C_arr[, , i], p, p), inv_sqrt,
+                              matrix(W_arr[, , i], p, p))
     S[, i] <- L[idx$ij] * idx$scale
   }
 

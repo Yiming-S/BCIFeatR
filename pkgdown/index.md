@@ -2,7 +2,7 @@
 
 <!-- version -->
 
-[![R version](https://img.shields.io/badge/R-4.0.0%2B-2557a7)](#installation) [![MIT license](https://img.shields.io/badge/license-MIT-13795b)](LICENSE.html) [![R reference](https://img.shields.io/badge/docs-R_reference-325570)](reference/index.html) [![Feature methods](https://img.shields.io/badge/features-13_methods-535a76)](ALGORITHM_SELECTION_GUIDE.html)
+[![R version](https://img.shields.io/badge/R-4.0.0%2B-2557a7)](#installation) [![MIT license](https://img.shields.io/badge/license-MIT-13795b)](LICENSE.html) [![R reference](https://img.shields.io/badge/docs-R_reference-325570)](reference/index.html) [![Feature methods](https://img.shields.io/badge/features-16_methods-535a76)](ALGORITHM_SELECTION_GUIDE.html)
 
 **BCIFeatR is an R package for EEG feature extraction in brain–computer interfaces (BCIs).** Fit spatial filters, measure band power or model temporal dynamics on training trials. Apply the fitted transform to new trials with the same channel order.
 
@@ -39,20 +39,27 @@ plot(after, col = colors, pch = 16, main = "CSP log variance")
 
 ## Methods
 
-Use [the selection guide](ALGORITHM_SELECTION_GUIDE.html) to choose among 13 values of `feature`. Pass each method's settings in `params` when calling `feat_ex_train()`. Pass the fitted object to `feat_ex_test()` to reuse the training settings.
+Use [the selection guide](ALGORITHM_SELECTION_GUIDE.html) to choose among 16 values of `feature`. Pass each method's settings in `params` when calling `feat_ex_train()`. Pass the fitted object to `feat_ex_test()` to reuse the training settings.
 
 | Measurement | Feature names |
 |:--|:--|
 | Channel variance and principal components | `logvar`, `logvar_pca` |
 | Frequency content and signal shape | `bandpower`, `Hjorth` |
-| Spatial patterns across channels and frequency bands | `CSP`, `FBCSP`, `FBCSSP` |
+| Spatial patterns across channels and frequency bands | `CSP`, `FBCSP`, `FBCSSP`, `RW_FBCSP` |
 | Covariance structure | `TS`, `ACM_TS`, `Riemannian` |
+| Covariance by time window and frequency band | `FB_TS`, `TWSB` |
 | Transitions in channel activity | `ATM` |
 | Temporal dynamics | `MVAR`, `MSVAR` |
 
+## Choosing windows, bands and a classifier
+
+[`FB_TS`](reference/filter_bank_features.html) retains the requested time windows and bands. `TWSB` ranks them by validation accuracy within the training set. Pass raw trials to [`mf_train()`](reference/mf_train.html) to classify them by their distances to a set of covariance means.
+
+[`RW_FBCSP`](reference/filter_bank_features.html) uses equal trial weights by default (`weighting = "uniform"`) when estimating Riemannian class means in each band. Set `weighting = "distance"` in `params` to give less weight to trials far from others in the same class.
+
 ## CSP and MSVAR
 
-[`csp_msvar_train()`](reference/csp_msvar_train.html) fits the spatial filters and the switching model together. By default, it learns one scale per component across training trials, preserving differences in power between trials. The standalone [`msvar_train()`](reference/msvar_train.html) scales each trial separately by default. Both use deterministic initialization in 0.3.7.
+[`csp_msvar_train()`](reference/csp_msvar_train.html) fits the spatial filters and the switching model together. By default, it learns one scale per component across training trials, preserving differences in power between trials. The standalone [`msvar_train()`](reference/msvar_train.html) scales each trial separately by default. Both have used deterministic initialization since 0.3.7.
 
 ## Motor imagery and cross-session evaluation
 
