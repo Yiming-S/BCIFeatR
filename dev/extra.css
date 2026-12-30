@@ -1,11 +1,27 @@
 /* Keep the pkgdown layout and typography shared with DA4BCI. */
 .template-home main .float img { width: 100%; height: auto; }
+.template-home main .float a { cursor: zoom-in; }
 .template-home main .figcaption { margin: .4rem 0; }
 .template-home main a img { margin-bottom: .2rem; }
 .template-home .preview-note { border-left: 3px solid #bc490c; padding-left: .9rem; }
 @media (max-width: 640px) {
   .template-home .page-header { min-height: 0; }
+  main p, main td, main code { hyphens: none; }
+  main p code { display: inline-block; max-width: 100%; }
   main table { overflow-wrap: anywhere; }
   main .table > :not(caption) > * > * { padding: .4rem .25rem; }
   main .table code { white-space: normal; }
+  /* Keep method names and arguments together on narrow screens. */
+  .template-title-body main .table,
+  .template-title-body main .table :is(tbody, tr, td) { display: block; }
+  .template-title-body main .table thead {
+    position: absolute; width: 1px; height: 1px;
+    clip-path: inset(50%); overflow: hidden;
+  }
+  .template-title-body main .table td { border: 0; padding: .2rem 0; }
+  .template-title-body main .table td:first-child { font-weight: 600; }
+  .template-title-body main .table tr {
+    padding: .5rem 0;
+    border-top: 1px solid var(--bs-border-color);
+  }
 }
