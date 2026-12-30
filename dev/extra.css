@@ -1,0 +1,11 @@
+/* Keep the pkgdown layout and typography shared with DA4BCI. */
+.template-home main .float img { width: 100%; height: auto; }
+.template-home main .figcaption { margin: .4rem 0; }
+.template-home main a img { margin-bottom: .2rem; }
+.template-home .preview-note { border-left: 3px solid #bc490c; padding-left: .9rem; }
+@media (max-width: 640px) {
+  .template-home .page-header { min-height: 0; }
+  main table { overflow-wrap: anywhere; }
+  main .table > :not(caption) > * > * { padding: .4rem .25rem; }
+  main .table code { white-space: normal; }
+}

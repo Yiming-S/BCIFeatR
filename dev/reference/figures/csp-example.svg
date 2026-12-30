@@ -1,0 +1,94 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="396" viewBox="0 0 1000 396" role="img" aria-labelledby="title desc">
+<title id="title">Common spatial patterns on simulated trials</title>
+<desc id="desc">The two groups overlap in channel log variance and separate in CSP log variance. The axes differ between panels.</desc>
+<rect width="1000" height="396" rx="16" fill="#f4f8fc"/>
+<g font-family="Arial, Helvetica, sans-serif">
+<text x="26.00" y="39.00" text-anchor="start" font-size="26" font-weight="700" fill="#122b46">CSP</text>
+<text x="103.00" y="38.00" text-anchor="start" font-size="20" font-weight="400" fill="#48607a">12 simulated trials held out for testing</text>
+<circle cx="737.00" cy="31.00" r="7" fill="#2056c9" stroke="white" stroke-width="1.5"/>
+<text x="754.00" y="38.00" text-anchor="start" font-size="19" font-weight="700" fill="#2056c9">Class A</text>
+<path d="M868.00 23.00 l8 8 -8 8 -8 -8 Z" fill="white" stroke="#bc490c" stroke-width="3"/>
+<text x="885.00" y="38.00" text-anchor="start" font-size="19" font-weight="700" fill="#bc490c">Class B</text>
+<g transform="translate(22 0)">
+<rect y="62" width="466" height="313" rx="11" fill="#fff" stroke="#d5e2ef"/>
+<text x="20.00" y="97.00" text-anchor="start" font-size="22" font-weight="700" fill="#122b46">Before projection</text>
+<path d="M78.00 120 V312" stroke="#dfe9f3"/>
+<path d="M137.33 120 V312" stroke="#dfe9f3"/>
+<path d="M196.67 120 V312" stroke="#dfe9f3"/>
+<path d="M256.00 120 V312" stroke="#dfe9f3"/>
+<path d="M315.33 120 V312" stroke="#dfe9f3"/>
+<path d="M374.67 120 V312" stroke="#dfe9f3"/>
+<path d="M434.00 120 V312" stroke="#dfe9f3"/>
+<path d="M78 312.00 H434" stroke="#dfe9f3"/>
+<path d="M78 248.00 H434" stroke="#dfe9f3"/>
+<path d="M78 184.00 H434" stroke="#dfe9f3"/>
+<path d="M78 120.00 H434" stroke="#dfe9f3"/>
+<text x="78.00" y="335.00" text-anchor="middle" font-size="17" font-weight="400" fill="#48607a">0.0</text>
+<text x="137.33" y="335.00" text-anchor="middle" font-size="17" font-weight="400" fill="#48607a">0.1</text>
+<text x="196.67" y="335.00" text-anchor="middle" font-size="17" font-weight="400" fill="#48607a">0.2</text>
+<text x="256.00" y="335.00" text-anchor="middle" font-size="17" font-weight="400" fill="#48607a">0.3</text>
+<text x="315.33" y="335.00" text-anchor="middle" font-size="17" font-weight="400" fill="#48607a">0.4</text>
+<text x="374.67" y="335.00" text-anchor="middle" font-size="17" font-weight="400" fill="#48607a">0.5</text>
+<text x="434.00" y="335.00" text-anchor="middle" font-size="17" font-weight="400" fill="#48607a">0.6</text>
+<text x="68.00" y="318.00" text-anchor="end" font-size="17" font-weight="400" fill="#48607a">0.0</text>
+<text x="68.00" y="254.00" text-anchor="end" font-size="17" font-weight="400" fill="#48607a">0.2</text>
+<text x="68.00" y="190.00" text-anchor="end" font-size="17" font-weight="400" fill="#48607a">0.4</text>
+<text x="68.00" y="126.00" text-anchor="end" font-size="17" font-weight="400" fill="#48607a">0.6</text>
+<text x="256.00" y="361.00" text-anchor="middle" font-size="18" font-weight="400" fill="#48607a">Channel 1 log variance</text>
+<g transform="translate(21 216) rotate(-90)">
+<text x="0.00" y="0.00" text-anchor="middle" font-size="18" font-weight="400" fill="#48607a">Channel 2 log variance</text>
+</g>
+<circle cx="276.42" cy="254.05" r="7" fill="#2056c9" stroke="white" stroke-width="1.5"/>
+<path d="M196.24 185.87 l8 8 -8 8 -8 -8 Z" fill="white" stroke="#bc490c" stroke-width="3"/>
+<circle cx="339.10" cy="195.71" r="7" fill="#2056c9" stroke="white" stroke-width="1.5"/>
+<path d="M219.59 225.96 l8 8 -8 8 -8 -8 Z" fill="white" stroke="#bc490c" stroke-width="3"/>
+<circle cx="134.77" cy="196.99" r="7" fill="#2056c9" stroke="white" stroke-width="1.5"/>
+<path d="M271.55 259.78 l8 8 -8 8 -8 -8 Z" fill="white" stroke="#bc490c" stroke-width="3"/>
+<circle cx="293.08" cy="153.02" r="7" fill="#2056c9" stroke="white" stroke-width="1.5"/>
+<path d="M365.23 226.33 l8 8 -8 8 -8 -8 Z" fill="white" stroke="#bc490c" stroke-width="3"/>
+<circle cx="193.89" cy="245.08" r="7" fill="#2056c9" stroke="white" stroke-width="1.5"/>
+<path d="M131.26 172.81 l8 8 -8 8 -8 -8 Z" fill="white" stroke="#bc490c" stroke-width="3"/>
+<circle cx="265.74" cy="252.94" r="7" fill="#2056c9" stroke="white" stroke-width="1.5"/>
+<path d="M289.44 198.77 l8 8 -8 8 -8 -8 Z" fill="white" stroke="#bc490c" stroke-width="3"/>
+</g>
+<g transform="translate(512 0)">
+<rect y="62" width="466" height="313" rx="11" fill="#fff" stroke="#d5e2ef"/>
+<text x="20.00" y="97.00" text-anchor="start" font-size="22" font-weight="700" fill="#122b46">After CSP projection</text>
+<path d="M78.00 120 V312" stroke="#dfe9f3"/>
+<path d="M167.00 120 V312" stroke="#dfe9f3"/>
+<path d="M256.00 120 V312" stroke="#dfe9f3"/>
+<path d="M345.00 120 V312" stroke="#dfe9f3"/>
+<path d="M434.00 120 V312" stroke="#dfe9f3"/>
+<path d="M78 312.00 H434" stroke="#dfe9f3"/>
+<path d="M78 264.00 H434" stroke="#dfe9f3"/>
+<path d="M78 216.00 H434" stroke="#dfe9f3"/>
+<path d="M78 168.00 H434" stroke="#dfe9f3"/>
+<path d="M78 120.00 H434" stroke="#dfe9f3"/>
+<text x="78.00" y="335.00" text-anchor="middle" font-size="17" font-weight="400" fill="#48607a">-5.2</text>
+<text x="167.00" y="335.00" text-anchor="middle" font-size="17" font-weight="400" fill="#48607a">-4.8</text>
+<text x="256.00" y="335.00" text-anchor="middle" font-size="17" font-weight="400" fill="#48607a">-4.4</text>
+<text x="345.00" y="335.00" text-anchor="middle" font-size="17" font-weight="400" fill="#48607a">-4.0</text>
+<text x="434.00" y="335.00" text-anchor="middle" font-size="17" font-weight="400" fill="#48607a">-3.6</text>
+<text x="68.00" y="318.00" text-anchor="end" font-size="17" font-weight="400" fill="#48607a">-6.0</text>
+<text x="68.00" y="270.00" text-anchor="end" font-size="17" font-weight="400" fill="#48607a">-5.6</text>
+<text x="68.00" y="222.00" text-anchor="end" font-size="17" font-weight="400" fill="#48607a">-5.2</text>
+<text x="68.00" y="174.00" text-anchor="end" font-size="17" font-weight="400" fill="#48607a">-4.8</text>
+<text x="68.00" y="126.00" text-anchor="end" font-size="17" font-weight="400" fill="#48607a">-4.4</text>
+<text x="256.00" y="361.00" text-anchor="middle" font-size="18" font-weight="400" fill="#48607a">CSP 1 log variance</text>
+<g transform="translate(21 216) rotate(-90)">
+<text x="0.00" y="0.00" text-anchor="middle" font-size="18" font-weight="400" fill="#48607a">CSP 2 log variance</text>
+</g>
+<circle cx="319.90" cy="264.87" r="7" fill="#2056c9" stroke="white" stroke-width="1.5"/>
+<path d="M164.43 164.67 l8 8 -8 8 -8 -8 Z" fill="white" stroke="#bc490c" stroke-width="3"/>
+<circle cx="361.90" cy="260.73" r="7" fill="#2056c9" stroke="white" stroke-width="1.5"/>
+<path d="M114.29 161.07 l8 8 -8 8 -8 -8 Z" fill="white" stroke="#bc490c" stroke-width="3"/>
+<circle cx="305.20" cy="257.50" r="7" fill="#2056c9" stroke="white" stroke-width="1.5"/>
+<path d="M155.52 171.64 l8 8 -8 8 -8 -8 Z" fill="white" stroke="#bc490c" stroke-width="3"/>
+<circle cx="367.15" cy="255.25" r="7" fill="#2056c9" stroke="white" stroke-width="1.5"/>
+<path d="M155.84 148.36 l8 8 -8 8 -8 -8 Z" fill="white" stroke="#bc490c" stroke-width="3"/>
+<circle cx="317.51" cy="284.87" r="7" fill="#2056c9" stroke="white" stroke-width="1.5"/>
+<path d="M159.54 167.81 l8 8 -8 8 -8 -8 Z" fill="white" stroke="#bc490c" stroke-width="3"/>
+<circle cx="310.67" cy="257.72" r="7" fill="#2056c9" stroke="white" stroke-width="1.5"/>
+<path d="M172.63 157.13 l8 8 -8 8 -8 -8 Z" fill="white" stroke="#bc490c" stroke-width="3"/>
+</g>
+</g></svg>
