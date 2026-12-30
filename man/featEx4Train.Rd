@@ -48,8 +48,10 @@ Use \code{skip_validation = TRUE} to reuse a previously verified cache without
 recomputing it. For \code{FBCSSP}, \code{ncomps} accepts one count or two stage counts.
 For \code{MSVAR}, \code{normalization} is \code{"trial"} or \code{"training"}. See \code{\link[=msvar_train]{msvar_train()}}.
 For \code{FB_TS}, \code{TWSB} and \code{RW_FBCSP}, supply \code{fs} in Hz.
-\code{RW_FBCSP} uses equal trial weights by default (\code{weighting = "uniform"}).
-Set \code{weighting = "distance"} for within-class distance weighting. See
+\code{RW_FBCSP} defaults to 8-12, 12-16, 16-24 and 24-30 Hz, \code{order = 3},
+\code{ncomps = 2} per band and contrast, and equal weights (\code{weighting = "uniform"}).
+Use \code{order = 6} for sixth-order filtering or \code{weighting = "distance"}
+for within-class distance weighting. See
 \link{filter_bank_features} for windows, frequency bands, reference matrices,
 trial weights, optional settings and examples.}
 

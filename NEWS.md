@@ -1,3 +1,15 @@
+# BCIFeatR 0.4.1
+
+* `RW_FBCSP` now uses four bands (8–12, 12–16, 16–24 and 24–30 Hz),
+  third-order filtering and two spatial components per band and contrast.
+  Binary classification produces eight features. Trials still receive equal
+  weight within each class. Distance weighting remains available.
+* Set `order = 6L` for sixth-order filtering. To reproduce the 0.4.0 defaults,
+  also set `ncomps = 4L` and
+  `frequency_bands = list(c(8, 13), c(13, 30), c(30, 45))`.
+  Existing fitted objects reuse their saved settings. Refit both the feature
+  extractor and its downstream classifier to adopt the new defaults.
+
 # BCIFeatR 0.4.0
 
 * `FB_TS` estimates separate tangent references for each time window and

@@ -97,24 +97,31 @@ unique(tw$object$coordinates[c("block", "low_hz", "high_hz", "start", "end")])
 stopifnot(ncol(fb$features) == 144, ncol(feat_ex_test(test$x, tw$object)) == 72)
 ```
 
-## Comparing trial weights in RW_FBCSP
+## Choosing filters and trial weights in RW_FBCSP
 
-`RW_FBCSP` uses equal trial weights by default (`weighting = "uniform"`).
+With only the sampling rate supplied, `RW_FBCSP` uses four bands
+(8–12, 12–16, 16–24 and 24–30 Hz), third-order filtering and two spatial
+components per band for this binary task. This gives eight features per
+trial. Set `order = 6L` to keep the four bands and use sixth-order filtering.
+
+`RW_FBCSP` gives trials equal weights by default (`weighting = "uniform"`).
 The effective trial count in each band equals the number of training
 trials in that class. Set `weighting = "distance"` to give less weight
 to trials far from others in the same class. Both modes fit Riemannian
 class means and reuse the learned spatial filters on test trials.
 
 ```{r weighted}
-rw_params <- list(fs = 128, frequency_bands = blocks$frequency_bands,
-                  order = 3L, ncomps = 2L)
+rw_params <- list(fs = 128)
 rw <- feat_ex_train(train$x, train$y, "RW_FBCSP", rw_params)
+rw_test <- feat_ex_test(test$x, rw$object)
+sixth <- feat_ex_train(train$x, train$y, "RW_FBCSP", list(fs = 128, order = 6L))
 rw$object$weighting
 rw$object$effective_n
 rw_params$weighting <- "distance"
 weighted <- feat_ex_train(train$x, train$y, "RW_FBCSP", rw_params)
 weighted$object$effective_n
-stopifnot(rw$object$weighting == "uniform",
+stopifnot(ncol(rw_test) == 8L, rw$object$order == 3L, sixth$object$order == 6L,
+          rw$object$weighting == "uniform",
           weighted$object$weighting == "distance")
 ```
 

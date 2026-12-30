@@ -1,7 +1,7 @@
 ## `meta` is supplied by utils::citation(); fall back when read directly.
 if (!exists("meta") || is.null(meta)) meta <- packageDescription("BCIFeatR")
 ver <- meta$Version
-if (is.null(ver) || is.na(ver)) ver <- "0.4.0"
+if (is.null(ver) || is.na(ver)) ver <- "0.4.1"
 
 citHeader("To cite BCIFeatR in publications, use:")
 

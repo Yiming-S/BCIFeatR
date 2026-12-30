@@ -688,8 +688,10 @@
 #'   recomputing it. For `FBCSSP`, `ncomps` accepts one count or two stage counts.
 #'   For `MSVAR`, `normalization` is `"trial"` or `"training"`. See [msvar_train()].
 #'   For `FB_TS`, `TWSB` and `RW_FBCSP`, supply `fs` in Hz.
-#'   `RW_FBCSP` uses equal trial weights by default (`weighting = "uniform"`).
-#'   Set `weighting = "distance"` for within-class distance weighting. See
+#'   `RW_FBCSP` defaults to 8-12, 12-16, 16-24 and 24-30 Hz, `order = 3`,
+#'   `ncomps = 2` per band and contrast, and equal weights (`weighting = "uniform"`).
+#'   Use `order = 6` for sixth-order filtering or `weighting = "distance"`
+#'   for within-class distance weighting. See
 #'   [filter_bank_features] for windows, frequency bands, reference matrices,
 #'   trial weights, optional settings and examples.
 #' @param epsilon Relative eigenvalue floor for SPD operations, stored for testing.

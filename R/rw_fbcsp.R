@@ -148,10 +148,10 @@
     stop("`params$fs` must be a positive sampling rate for RW_FBCSP.")
   }
   bands <- params$frequency_bands
-  if (is.null(bands)) bands <- list(c(8, 13), c(13, 30), c(30, 45))
+  if (is.null(bands)) bands <- list(c(8, 12), c(12, 16), c(16, 24), c(24, 30))
   .validate_frequency_bands(bands, fs)
-  order <- if (is.null(params$order)) 6L else .as_scalar_param(params$order)
-  ncomps <- if (is.null(params$ncomps)) 4L else .as_scalar_param(params$ncomps)
+  order <- if (is.null(params$order)) 3L else .as_scalar_param(params$order)
+  ncomps <- if (is.null(params$ncomps)) 2L else .as_scalar_param(params$ncomps)
   if (!.is_positive_intish_scalar(order)) stop("RW_FBCSP order must be a positive integer.")
   if (!.is_positive_intish_scalar(ncomps) || ncomps < 2L) {
     stop("RW_FBCSP ncomps must be an integer of at least 2.")

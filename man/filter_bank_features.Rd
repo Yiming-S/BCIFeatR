@@ -65,7 +65,12 @@ are discarded.
 
 \section{RW_FBCSP}{
 
-Default passbands are 8-13, 13-30 and 30-45 Hz with \code{order = 6}.
+Since 0.4.1, the default passbands are 8-12, 12-16, 16-24 and 24-30 Hz.
+The defaults \code{order = 3} and \code{ncomps = 2} yield eight features for
+binary classification. Set \code{order = 6} to change only the filter order.
+To reproduce the 0.4.0 defaults, also set \code{ncomps = 4} and
+\code{frequency_bands = list(c(8, 13), c(13, 30), c(30, 45))}.
+\code{\link[=feat_ex_test]{feat_ex_test()}} uses the settings stored in the fitted object.
 \code{channels} can select an ordered subset of the input channels.
 By default, \code{weighting = "uniform"} gives every training trial in a
 class equal weight and skips pairwise distances. Set
@@ -73,9 +78,9 @@ class equal weight and skips pairwise distances. Set
 In each band, the algorithm averages each trial's affine-invariant
 distances to the other trials in its class and applies softmax to the
 negative averages. Both modes compute Riemannian class means and
-return log proportions of
-projected variances. \code{ncomps} counts distinct directions per contrast
-(default 4, at least 2). The smallest rank of the pooled training
+return log proportions of projected variances. \code{ncomps} counts
+distinct directions per band and contrast (minimum 2).
+The smallest rank of the pooled training
 scatters across bands caps this count. Each band must retain at least
 two independent directions before regularization. Filters come from
 both ends of the whitened spectrum. For an odd count, the extra
@@ -100,11 +105,14 @@ head(fb$object$coordinates)
 tw <- feat_ex_train(x[1:12], y, "TWSB", pars)
 tw$object$selection$scores
 dim(feat_ex_test(x[13:14], tw$object))
-rw <- feat_ex_train(x[1:12], y, "RW_FBCSP", list(fs = 128, ncomps = 2))
+rw <- feat_ex_train(x[1:12], y, "RW_FBCSP", list(fs = 128))
+dim(feat_ex_test(x[13:14], rw$object))
 rw$object$weighting
 rw$object$effective_n
+sixth <- feat_ex_train(x[1:12], y, "RW_FBCSP", list(fs = 128, order = 6L))
+sixth$object$order
 weighted <- feat_ex_train(x[1:12], y, "RW_FBCSP",
-                          list(fs = 128, ncomps = 2, weighting = "distance"))
+                          list(fs = 128, weighting = "distance"))
 weighted$object$effective_n
 }
 \references{

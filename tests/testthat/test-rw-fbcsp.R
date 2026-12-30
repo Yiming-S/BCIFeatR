@@ -61,6 +61,69 @@ test_that("RW features normalize variances within each contrast independently", 
   expect_error(.rw_project(list(0 * X), diag(4), 2L), "variance")
 })
 
+test_that("RW with only fs matches the explicit four-band binary configuration", {
+  set.seed(805)
+  x <- replicate(9, matrix(rnorm(500 * 3), 500, 3), simplify = FALSE)
+  y <- c("L", "R", "L", "R", "L", "R", "L")
+  bands <- list(c(8, 12), c(12, 16), c(16, 24), c(24, 30))
+  explicit <- list(fs = 250, frequency_bands = bands, order = 3L, ncomps = 2L,
+                   weighting = "uniform")
+  fit <- feat_ex_train(x[1:7], y, "RW_FBCSP", list(fs = 250))
+  ref <- feat_ex_train(x[1:7], y, "RW_FBCSP", explicit)
+  obj <- fit$object
+  expect_identical(obj$frequency_bands, bands)
+  expect_identical(obj$order, 3L)
+  expect_identical(obj$ncomps, 2L)
+  expect_identical(obj$weighting, "uniform")
+  expect_equal(obj$weights, matrix(ifelse(y == "L", 1 / 4, 1 / 3), 7, 4))
+  expect_identical(obj$filter, ref$object$filter)
+  expect_identical(dim(fit$features), c(7L, 8L))
+  expect_identical(fit$features, ref$features)
+  expect_identical(feat_ex_test(x[1:7], obj), fit$features)
+  held <- feat_ex_test(x[8:9], obj)
+  expect_identical(dim(held), c(2L, 8L))
+  expect_identical(held, feat_ex_test(x[8:9], ref$object))
+
+  weighted <- feat_ex_train(x[1:7], y, "RW_FBCSP", list(fs = 250, weighting = "distance"))
+  expect_identical(weighted$object$weighting, "distance")
+  expect_identical(weighted$object$frequency_bands, bands)
+  expect_identical(weighted$object$order, 3L)
+  expect_identical(weighted$object$ncomps, 2L)
+  expect_true(any(weighted$object$effective_n < obj$effective_n))
+  weighted_held <- feat_ex_test(x[8:9], weighted$object)
+  expect_identical(dim(weighted_held), dim(held))
+  expect_false(isTRUE(all.equal(weighted_held, held)))
+})
+
+test_that("RW reuses sixth-order filters with the current and 0.4.0 band layouts", {
+  set.seed(806)
+  x <- replicate(9, matrix(rnorm(500 * 4), 500, 4), simplify = FALSE)
+  y <- rep(1:2, 4)
+  check_fit <- function(params, bands, ncomps) {
+    fit <- feat_ex_train(x[1:8], y, "RW_FBCSP", params)
+    obj <- fit$object
+    expect_identical(obj$frequency_bands, bands)
+    expect_identical(obj$order, 6L)
+    expect_identical(obj$ncomps, ncomps)
+    expect_identical(obj$weighting, "uniform")
+    expect_identical(dim(fit$features), c(8L, length(bands) * ncomps))
+    expect_identical(feat_ex_test(x[1:8], obj), fit$features)
+    # Compute the held-out projection without the package's filter-bank helpers.
+    manual <- unlist(lapply(seq_along(bands), function(b) {
+      f <- gsignal::butter(6L, bands[[b]] / 125, type = "pass", output = "Sos")
+      z <- gsignal::filtfilt(f, x[[9]]) %*% obj$filter[[b]]
+      v <- apply(z, 2, stats::var)
+      log(v / sum(v))
+    }))
+    expect_equal(as.numeric(feat_ex_test(x[9], obj)), manual, tolerance = 1e-10)
+  }
+  check_fit(list(fs = 250, order = 6L),
+            list(c(8, 12), c(12, 16), c(16, 24), c(24, 30)), 2L)
+  old_bands <- list(c(8, 13), c(13, 30), c(30, 45))
+  check_fit(list(fs = 250, order = 6L, ncomps = 4L, frequency_bands = old_bands,
+                 weighting = "uniform"), old_bands, 4L)
+})
+
 test_that("RW defaults to equal weights within each class through the public API", {
   set.seed(804)
   x <- replicate(9, matrix(rnorm(256 * 3), 256, 3), simplify = FALSE)
@@ -125,6 +188,22 @@ test_that("RW default bank supports unbalanced multiclass data and a singleton c
   x <- replicate(6, matrix(rnorm(320 * 3), 320, 3), simplify = FALSE)
   y <- factor(c("a", "b", "b", "c", "c", "c"), levels = c("a", "b", "c", "unused"))
   fit <- .rw_fbcsp_fit(x, y, list(fs = 128), 1e-6)
+  obj <- fit$object
+  expect_identical(obj$weighting, "uniform")
+  expect_identical(obj$multiclass, "ovr")
+  expect_identical(obj$frequency_bands, list(c(8, 12), c(12, 16), c(16, 24), c(24, 30)))
+  expect_identical(obj$order, 3L)
+  expect_identical(obj$ncomps, 2L)
+  expect_identical(dim(fit$features), c(6L, 24L))
+  expect_equal(obj$effective_n[, "a"], rep(1, 4))
+  expect_equal(obj$effective_n[, "b"], rep(2, 4))
+  expect_equal(obj$effective_n[, "c"], rep(3, 4))
+  expect_identical(.rw_fbcsp_transform(x, obj, 1e-6), fit$features)
+
+  # The 0.4.0 configuration still caps four requested directions at three channels.
+  old <- list(fs = 128, frequency_bands = list(c(8, 13), c(13, 30), c(30, 45)),
+              order = 6L, ncomps = 4L)
+  fit <- .rw_fbcsp_fit(x, y, old, 1e-6)
   obj <- fit$object
   expect_identical(obj$weighting, "uniform")
   expect_identical(obj$multiclass, "ovr")
