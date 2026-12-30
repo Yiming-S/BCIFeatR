@@ -82,7 +82,7 @@ The [EEG tutorial](articles/mi-decoding.html) walks through signal simulation, f
 [Yiming Shen](https://yimings.com.cn/) maintains BCIFeatR. Use `citation("BCIFeatR")` in R or copy the [BibTeX entry](authors.html#citation).
 
 <!-- zenodo-citation -->
-For work using version 0.4.1, cite the [Zenodo archive for 0.4.1](https://doi.org/10.5281/zenodo.25801327).
+To cite BCIFeatR 0.4.1, use the Zenodo DOI [10.5281/zenodo.25801327](https://doi.org/10.5281/zenodo.25801327).
 <!-- /zenodo-citation -->
 
 For the project across all versions, use [10.5281/zenodo.25801326](https://doi.org/10.5281/zenodo.25801326).
