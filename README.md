@@ -304,10 +304,12 @@ R CMD check BCIFeatR_*.tar.gz
 
 ## Citation
 
+<!-- zenodo-citation -->
 If you used BCIFeatR 0.4.1, cite the archived version.
 
 > Shen, Y. (2026). *BCIFeatR* (v0.4.1) [Computer software]. Zenodo.
 > [https://doi.org/10.5281/zenodo.25801327](https://doi.org/10.5281/zenodo.25801327)
+<!-- /zenodo-citation -->
 
 Use `citation("BCIFeatR")` in R or copy the [BibTeX entry](https://yiming-s.github.io/BCIFeatR/authors.html#citation).
 To cite the project across all versions, use [10.5281/zenodo.25801326](https://doi.org/10.5281/zenodo.25801326).

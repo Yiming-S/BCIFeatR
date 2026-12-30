@@ -10,6 +10,38 @@ To rebuild without making a commit, open the [Documentation workflow](https://gi
 and run it on `main`. The build job has read-only repository access. Only
 the deploy job can publish the finished site.
 
+## Release citations
+
+Publish a GitHub Release from the tested commit using the package version
+in `DESCRIPTION` as the tag, with or without a leading `v`. For example,
+version `0.4.1` uses `v0.4.1`. Keep the GitHub integration enabled in Zenodo.
+The [Zenodo metadata](../.zenodo.json) describes the project without a
+version, date or DOI. Zenodo reads this file before `CITATION.cff`, so it can
+archive a new tag while the previous version is still cited on `main`.
+
+The [citation workflow](../.github/workflows/zenodo.yaml) checks the
+published GitHub tag and the package versions on the tag and `main`.
+It waits for a published software record in this project's Zenodo collection
+that links to that exact tag. It checks up to 20 times after publication.
+A daily check at 06:23 UTC also picks up delayed archives and releases
+created by other workflows.
+
+When the DOI is available, the workflow updates the marked citation blocks
+in `README.md` and `pkgdown/index.md`, the GitHub citation in `CITATION.cff`
+and the R citation in `inst/CITATION`. It leaves the project DOI badge,
+benchmark results, release tag and downloadable package unchanged. The new
+R citation is available in installations from the updated `main`.
+
+The workflow sends the `zenodo-citations` event to start the package checks
+and Pages build on `main` after a bot commit. It uses GitHub's built-in token
+and Zenodo's public API. To retry a failed sync or deployment, run
+[Sync Zenodo citations](https://github.com/Yiming-S/BCIFeatR/actions/workflows/zenodo.yaml)
+on `main`. Leave the tag blank to select the published release matching the
+current package version. A manual run also rebuilds the site if the files
+already match. Repeated runs never create an empty commit.
+
+Run the offline tests with `python3 -B -m unittest discover -s .github/scripts -v`.
+
 ## Local build
 
 Run these commands from the repository root with R, Git and Pandoc on the path.

@@ -1,21 +1,26 @@
+## Updated from the published Zenodo record by .github/scripts/sync_zenodo.py.
+archive_version <- "0.4.1"
+archive_year <- "2026"
+archive_doi <- "10.5281/zenodo.25801327"
+
 ## `meta` is supplied by utils::citation(); fall back when read directly.
 if (!exists("meta") || is.null(meta)) meta <- packageDescription("BCIFeatR")
 ver <- meta$Version
-if (is.null(ver) || is.na(ver)) ver <- "0.4.1"
+if (is.null(ver) || is.na(ver)) ver <- archive_version
 # A new package version must not inherit the DOI of an earlier archive.
-archived <- identical(ver, "0.4.1")
+archived <- identical(ver, archive_version)
 
 citHeader("To cite BCIFeatR in publications, use:")
 
 bibentry(
   bibtype  = "Manual",
-  key      = if (archived) "shen_2026_25801327" else "BCIFeatR",
+  key      = if (archived) paste("shen", archive_year, sub(".*[.]", "", archive_doi), sep = "_") else "BCIFeatR",
   title    = "BCIFeatR",
   author   = person("Yiming", "Shen"),
-  year     = "2026",
+  year     = if (archived) archive_year else if (!is.null(meta$Date)) substr(meta$Date, 1, 4),
   organization = if (archived) "Zenodo",
   note     = sprintf("R package version %s", ver),
-  doi      = if (archived) "10.5281/zenodo.25801327",
+  doi      = if (archived) archive_doi,
   url      = if (!archived) "https://github.com/Yiming-S/BCIFeatR"
 )
 

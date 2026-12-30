@@ -1,5 +1,6 @@
 BCIFeatR_.*\.tar\.gz$
 ^\.github$
+^\.zenodo\.json$
 ^cran-comments\.md$
 ^benchmarks$
 ^_pkgdown\.yml$

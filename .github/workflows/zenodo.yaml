@@ -1,0 +1,72 @@
+name: Sync Zenodo citations
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Published tag (defaults to the release matching DESCRIPTION on main)
+        required: false
+        type: string
+  schedule:
+    # Recover a late archive or a release published by another Actions job.
+    - cron: "23 6 * * *"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: zenodo-citations-main
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    if: github.repository == 'Yiming-S/BCIFeatR' && (github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      # Always use the scripts from main. Only read DESCRIPTION from the tag.
+      - uses: actions/checkout@v6
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: List published GitHub releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+            --jq '[.[] | select(.draft == false) | .tag_name]' > "$RUNNER_TEMP/releases.json"
+
+      - name: Verify the archive and update citations
+        id: sync
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name || inputs.tag || '' }}
+          ATTEMPTS: ${{ github.event_name == 'release' && '20' || '3' }}
+        run: |
+          python3 -B .github/scripts/sync_zenodo.py --tag="$RELEASE_TAG" \
+            --published "$RUNNER_TEMP/releases.json" --attempts "$ATTEMPTS"
+
+      - name: Commit only the citation changes
+        if: steps.sync.outputs.changed == 'true'
+        env:
+          RELEASE_TAG: ${{ steps.sync.outputs.tag }}
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -- README.md pkgdown/index.md CITATION.cff inst/CITATION
+          git diff --cached --check
+          git commit -m "Sync Zenodo citations for BCIFeatR $RELEASE_TAG"
+          git push origin HEAD:main
+
+      # GITHUB_TOKEN pushes do not trigger push workflows. A manual retry
+      # also repairs a missed deployment when the files already match.
+      - name: Run the package checks and deploy Pages from main
+        if: steps.sync.outputs.changed == 'true' || (github.event_name == 'workflow_dispatch' && steps.sync.outputs.tag != '')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api --method POST "repos/$GITHUB_REPOSITORY/dispatches" -f event_type=zenodo-citations

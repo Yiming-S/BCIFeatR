@@ -8,8 +8,8 @@ authors:
     given-names: "Yiming"
     email: "yiming.shen001@umb.edu"
     orcid: "https://orcid.org/0009-0004-6282-3755"
+# Updated from the published Zenodo record by .github/scripts/sync_zenodo.py.
 version: "0.4.1"
-# Refresh the release date and version DOI when the next release is archived.
 date-released: "2026-12-30"
 doi: "10.5281/zenodo.25801327"
 identifiers:

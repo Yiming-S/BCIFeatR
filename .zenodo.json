@@ -1,0 +1,22 @@
+{
+  "title": "BCIFeatR",
+  "description": "BCIFeatR is an R package for extracting features and classifying EEG trials in brain-computer interface research. It fits spatial filters, covariance references and other parameters on training trials and reuses them on held-out data.",
+  "creators": [
+    {
+      "name": "Shen, Yiming",
+      "orcid": "0009-0004-6282-3755"
+    }
+  ],
+  "upload_type": "software",
+  "license": "mit",
+  "access_right": "open",
+  "keywords": [
+    "EEG",
+    "brain-computer interface",
+    "motor imagery",
+    "feature extraction",
+    "CSP",
+    "Riemannian geometry",
+    "R"
+  ]
+}
