@@ -2,16 +2,21 @@
 if (!exists("meta") || is.null(meta)) meta <- packageDescription("BCIFeatR")
 ver <- meta$Version
 if (is.null(ver) || is.na(ver)) ver <- "0.4.1"
+# A new package version must not inherit the DOI of an earlier archive.
+archived <- identical(ver, "0.4.1")
 
 citHeader("To cite BCIFeatR in publications, use:")
 
 bibentry(
   bibtype  = "Manual",
-  title    = "BCIFeatR: Feature Extraction Toolkit for Brain-Computer Interfaces",
+  key      = if (archived) "shen_2026_25801327" else "BCIFeatR",
+  title    = "BCIFeatR",
   author   = person("Yiming", "Shen"),
   year     = "2026",
+  organization = if (archived) "Zenodo",
   note     = sprintf("R package version %s", ver),
-  url      = "https://github.com/Yiming-S/BCIFeatR"
+  doi      = if (archived) "10.5281/zenodo.25801327",
+  url      = if (!archived) "https://github.com/Yiming-S/BCIFeatR"
 )
 
 citFooter(

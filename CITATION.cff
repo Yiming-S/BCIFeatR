@@ -9,8 +9,15 @@ authors:
     email: "yiming.shen001@umb.edu"
     orcid: "https://orcid.org/0009-0004-6282-3755"
 version: "0.4.1"
+# Refresh the release date and version DOI when the next release is archived.
+date-released: "2026-12-30"
+doi: "10.5281/zenodo.25801327"
+identifiers:
+  - type: doi
+    value: "10.5281/zenodo.25801326"
+    description: "All versions of BCIFeatR"
 repository-code: "https://github.com/Yiming-S/BCIFeatR"
-url: "https://github.com/Yiming-S/BCIFeatR"
+url: "https://yiming-s.github.io/BCIFeatR/"
 license: MIT
 keywords:
   - EEG

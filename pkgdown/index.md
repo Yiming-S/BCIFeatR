@@ -2,7 +2,7 @@
 
 <!-- version -->
 
-[![R version](https://img.shields.io/badge/R-4.0.0%2B-2557a7)](#installation) [![MIT license](https://img.shields.io/badge/license-MIT-13795b)](LICENSE.html) [![R reference](https://img.shields.io/badge/docs-R_reference-325570)](reference/index.html) [![Feature methods](https://img.shields.io/badge/features-16_methods-535a76)](ALGORITHM_SELECTION_GUIDE.html)
+[![R version](https://img.shields.io/badge/R-4.0.0%2B-2557a7)](#installation) [![MIT license](https://img.shields.io/badge/license-MIT-13795b)](LICENSE.html) [![R reference](https://img.shields.io/badge/docs-R_reference-325570)](reference/index.html) [![Feature methods](https://img.shields.io/badge/features-16_methods-535a76)](ALGORITHM_SELECTION_GUIDE.html) [![Zenodo DOI for all versions of BCIFeatR](https://zenodo.org/badge/DOI/10.5281/zenodo.25801326.svg)](https://doi.org/10.5281/zenodo.25801326)
 
 **BCIFeatR is an R package for EEG feature extraction in brain–computer interfaces (BCIs).** Fit spatial filters, measure band power or model temporal dynamics on training trials. Apply the fitted transform to new trials with the same channel order.
 
@@ -79,6 +79,8 @@ The [EEG tutorial](articles/mi-decoding.html) walks through signal simulation, f
 
 ## Author and citation
 
-[Yiming Shen](https://yimings.com.cn/) maintains BCIFeatR. Use `citation("BCIFeatR")` for the installed version or copy the [BibTeX entry](authors.html#citation).
+[Yiming Shen](https://yimings.com.cn/) maintains BCIFeatR. Use `citation("BCIFeatR")` in R or copy the [BibTeX entry](authors.html#citation).
+
+For work using version 0.4.1, cite the [Zenodo archive for 0.4.1](https://doi.org/10.5281/zenodo.25801327). For the project across all versions, use [10.5281/zenodo.25801326](https://doi.org/10.5281/zenodo.25801326).
 
 [Version history](news/index.html) · [Report an issue](https://github.com/Yiming-S/BCIFeatR/issues)

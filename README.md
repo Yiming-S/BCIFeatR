@@ -1,6 +1,6 @@
 # BCIFeatR
 
-[Documentation](https://yiming-s.github.io/BCIFeatR/) · [Method selection](https://yiming-s.github.io/BCIFeatR/ALGORITHM_SELECTION_GUIDE.html) · [Benchmarks](https://yiming-s.github.io/BCIFeatR/benchmarks.html) · [EEG tutorial](https://yiming-s.github.io/BCIFeatR/articles/mi-decoding.html) · [Function reference](https://yiming-s.github.io/BCIFeatR/reference/)
+[Documentation](https://yiming-s.github.io/BCIFeatR/) · [Method selection](https://yiming-s.github.io/BCIFeatR/ALGORITHM_SELECTION_GUIDE.html) · [Benchmarks](https://yiming-s.github.io/BCIFeatR/benchmarks.html) · [EEG tutorial](https://yiming-s.github.io/BCIFeatR/articles/mi-decoding.html) · [Function reference](https://yiming-s.github.io/BCIFeatR/reference/) · [Citation](#citation)
 
 <p align="center">
   <img src="man/figures/bcifeatr-cover.svg" alt="BCIFeatR cover: EEG trials flow into feature families and a unified train/test API" width="100%">
@@ -10,6 +10,7 @@
   <a href="https://github.com/Yiming-S/BCIFeatR/actions/workflows/R-CMD-check.yaml"><img alt="R-CMD-check" src="https://github.com/Yiming-S/BCIFeatR/actions/workflows/R-CMD-check.yaml/badge.svg"></a>
   <img alt="R version" src="https://img.shields.io/badge/R-%3E%3D4.0.0-276DC3">
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-green.svg"></a>
+  <a href="https://doi.org/10.5281/zenodo.25801326"><img alt="Zenodo DOI for all versions of BCIFeatR" src="https://zenodo.org/badge/DOI/10.5281/zenodo.25801326.svg"></a>
 </p>
 
 **BCIFeatR** is an R toolkit for extracting features from multi-channel EEG
@@ -300,6 +301,16 @@ devtools::test()
 R CMD build .
 R CMD check BCIFeatR_*.tar.gz
 ```
+
+## Citation
+
+If you used BCIFeatR 0.4.1, cite the archived version.
+
+> Shen, Y. (2026). *BCIFeatR* (v0.4.1) [Computer software]. Zenodo.
+> [https://doi.org/10.5281/zenodo.25801327](https://doi.org/10.5281/zenodo.25801327)
+
+Use `citation("BCIFeatR")` in R or copy the [BibTeX entry](https://yiming-s.github.io/BCIFeatR/authors.html#citation).
+To cite the project across all versions, use [10.5281/zenodo.25801326](https://doi.org/10.5281/zenodo.25801326).
 
 ## References
 
