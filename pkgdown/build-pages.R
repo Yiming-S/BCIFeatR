@@ -14,7 +14,10 @@ release <- file.path(work, "release")
 archive <- file.path(work, "source.tar")
 inputs <- c("DESCRIPTION", "NAMESPACE", "LICENSE", "LICENSE.md", "NEWS.md",
             "R", "inst", "man", "vignettes")
-stopifnot(system2("git", c("archive", "-o", shQuote(archive), ref, inputs)) == 0L)
+# During a local preview the published site keeps its own method descriptions.
+templates <- file.path("pkgdown", c("index.md", "ALGORITHM_SELECTION_GUIDE.md", "benchmarks.md"))
+stopifnot(system2("git", c("archive", "-o", shQuote(archive), ref, inputs,
+                           if (preview) templates)) == 0L)
 utils::untar(archive, exdir = release)
 version_of <- function(src) unname(read.dcf(file.path(src, "DESCRIPTION"), "Version")[1])
 published <- version_of(release)
@@ -22,12 +25,13 @@ local <- version_of(".")
 if (preview) stopifnot(package_version(local) > package_version(published))
 url <- sub("/$", "", yaml::read_yaml("_pkgdown.yml")$url)
 out <- file.path(work, "docs")
-source("benchmarks/defaults-0.4.0/render.R")
-check_benchmark_readme()
+# Advance this only after a verified rerun. Package releases can reuse a
+# benchmark while keeping its measured version visible on both pages.
+benchmark_release <- "0.4.1"
 
 # Keep each search confined to its own version. Redirect stubs sometimes
 # contribute empty entries with no path to pkgdown 2.1.1's search index.
-finish_site <- function(dir, base) {
+finish_site <- function(dir, base, benchmark_csv, version) {
   path <- file.path(dir, "search.json")
   entries <- jsonlite::read_json(path)
   entries <- Filter(function(x) is.character(x$path) && nzchar(x$path), entries)
@@ -51,6 +55,7 @@ finish_site <- function(dir, base) {
   dir.create(assets, showWarnings = FALSE)
   stopifnot(file.copy(c(benchmark_csv, "pkgdown/benchmark.js", "pkgdown/benchmark.css"),
                       assets, overwrite = TRUE))
+  asset_url <- function(file) paste0("benchmarks/", file, "?v=", version)
   for (page in c("index.html", "ALGORITHM_SELECTION_GUIDE.html", "benchmarks.html")) {
     path <- file.path(dir, page)
     doc <- xml2::read_html(path, options = c("RECOVER", "NOERROR", "NOWARNING"))
@@ -72,8 +77,10 @@ finish_site <- function(dir, base) {
         static_rows <- xml2::xml_find_all(doc, "//*[@id='benchmark-fallback']//tbody/tr")
         stopifnot(length(panel) == 1L, length(static_rows) == 20L,
                   xml2::xml_attr(panel, "data-summary") == "benchmarks/summary.csv")
-        xml2::xml_add_child(head, "link", rel = "stylesheet", href = "benchmarks/benchmark.css")
-        xml2::xml_add_child(head, "script", src = "benchmarks/benchmark.js", defer = "defer")
+        xml2::xml_set_attr(panel, "data-version", version)
+        xml2::xml_set_attr(panel, "data-summary", asset_url("summary.csv"))
+        xml2::xml_add_child(head, "link", rel = "stylesheet", href = asset_url("benchmark.css"))
+        xml2::xml_add_child(head, "script", src = asset_url("benchmark.js"), defer = "defer")
       }
       summary <- xml2::xml_text(xml2::xml_find_first(doc, "(//main//p)[1]"), trim = TRUE)
       xml2::xml_remove(xml2::xml_find_all(head, "./meta[@name='description' or @property='og:description']"))
@@ -85,8 +92,19 @@ finish_site <- function(dir, base) {
 }
 
 build <- function(src, dev = FALSE) {
+  published_preview <- preview && !dev
+  measured <- benchmark_release
+  if (published_preview && package_version(published) < package_version(measured)) {
+    measured <- published
+  }
+  benchmark_dir <- file.path("benchmarks", paste0("defaults-", measured))
+  source(file.path(benchmark_dir, "render.R"), local = TRUE)
+  stopifnot(identical(benchmark_csv, file.path(benchmark_dir, "summary.csv")),
+            identical(unique(read.csv(benchmark_csv, stringsAsFactors = FALSE)$version), measured))
+  if (!published_preview) check_benchmark_readme()
+  template_dir <- if (published_preview) file.path(src, "pkgdown") else "pkgdown"
   override <- list(destination = out, repo = list(branch = ref))
-  home <- readLines("pkgdown/index.md")
+  home <- readLines(file.path(template_dir, "index.md"))
   if (dev) {
     override$development <- list(mode = "devel")
     override$repo <- list(url = list(home = "https://github.com/Yiming-S/BCIFeatR/",
@@ -113,13 +131,17 @@ build <- function(src, dev = FALSE) {
     override$navbar <- list(components = list(versions = switcher))
   }
   home[home == "<!-- install -->"] <- install
-  home[home == "<!-- benchmarks -->"] <- benchmark_highlights()
+  highlights <- benchmark_highlights()
+  stopifnot(grepl(paste("BCIFeatR", measured), highlights, fixed = TRUE))
+  home[home == "<!-- benchmarks -->"] <- highlights
   home[home == "<!-- example -->"] <- paste(readLines("pkgdown/quick-start.R"), collapse = "\n")
-  dir.create(file.path(src, "pkgdown"))
-  stopifnot(file.copy(c("_pkgdown.yml", "pkgdown/ALGORITHM_SELECTION_GUIDE.md"), src),
+  dir.create(file.path(src, "pkgdown"), showWarnings = FALSE)
+  stopifnot(file.copy(c("_pkgdown.yml", file.path(template_dir, "ALGORITHM_SELECTION_GUIDE.md")), src),
             file.copy("pkgdown/extra.css", file.path(src, "pkgdown")))
   writeLines(home, file.path(src, "pkgdown/index.md"))
-  comparison <- readLines("pkgdown/benchmarks.md")
+  comparison <- readLines(file.path(template_dir, "benchmarks.md"))
+  comparison <- gsub("{{version}}", measured, comparison, fixed = TRUE)
+  stopifnot(any(grepl(paste("BCIFeatR", measured), comparison, fixed = TRUE)))
   comparison[comparison == "<!-- benchmark table -->"] <- paste(benchmark_table(), collapse = "\n")
   writeLines(comparison, file.path(src, "benchmarks.md"))
 
@@ -136,7 +158,7 @@ build <- function(src, dev = FALSE) {
   }, args = list(src, lib[1], version_of(src)))
   pkg <- pkgdown::as_pkgdown(src, override = override)
   pkgdown::build_site(pkg, preview = FALSE, install = FALSE, new_process = TRUE)
-  finish_site(pkg$dst_path, paste0(url, if (dev) "/dev/" else "/"))
+  finish_site(pkg$dst_path, paste0(url, if (dev) "/dev/" else "/"), benchmark_csv, measured)
   required <- c("index.html", "reference/index.html", "reference/csp_msvar_train.html",
                 "articles/mi-decoding.html", "reference/figures/csp-example.svg",
                 "ALGORITHM_SELECTION_GUIDE.html", "news/index.html", "authors.html",

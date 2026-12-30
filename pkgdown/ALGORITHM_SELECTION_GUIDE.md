@@ -20,7 +20,7 @@ These examples use four channels sampled at 128 Hz.
 | `CSP` | Find spatial filters that emphasize class differences in variance. | Try `ncomps = 2L` per class pair. |
 | `FBCSP` | Keep separate spatial features for each band. | Add `ncomps = 2L` to the band settings. |
 | `FBCSSP` | Combine the band projections through a second CSP fit. | Use the same band settings and `ncomps = 2L` for both stages. |
-| `RW_FBCSP` | Learn spatial filters from Riemannian class means in each band. | Set `fs = 128` and `ncomps = 2L`. Trial weights are equal by default. |
+| `RW_FBCSP` | Learn spatial filters from Riemannian class means in each band. | Set `fs = 128` for this example. The defaults give two components per band and equal trial weights. |
 | `FB_TS` | Measure covariance in separate bands and windows. | Set `fs = 128` and `time_windows = list(c(0, .5), c(.5, 1))` for two halves. |
 | `TWSB` | Rank time windows and bands by validation accuracy. | Set `fs = 128`. The model keeps half the blocks by default. Use `folds` to group trials by session. |
 | `TS` | Compare channel covariances in a tangent space shared across trials. | Use `cov_type = "oas"` for shrinkage. |
@@ -68,18 +68,43 @@ Refit on the pooled training trials and use the held-out labels only for
 scoring. The [motor imagery tutorial](articles/mi-decoding.html) shows
 how to fit a classifier.
 
-## Compare trial weights in RW_FBCSP
+## Choose RW_FBCSP settings
 
-`RW_FBCSP` uses equal trial weights by default (`weighting = "uniform"`).
-This skips pairwise distance calculations. Set `weighting = "distance"`
-to give less weight to trials far from others in the same class.
-Training then computes a distance for each pair of trials within each
-class and band. This step grows quadratically with class size.
-Both modes use Riemannian class
-means and the same log variance proportions. Compare them on training
-sessions before choosing the setting for a held-out session. Check
-`object$effective_n` for the effective trial count in each class and band.
-The smallest training rank across bands caps `ncomps`.
+In 0.4.1, supply the sampling rate in Hz. The defaults use four bands
+(8–12, 12–16, 16–24 and 24–30 Hz), third-order filtering and two
+components per band. This gives eight features for two classes.
+To change only the filter order, use `list(fs = 128, order = 6L)`.
+
+By default, each trial in a class has equal weight (`weighting = "uniform"`).
+Set `weighting = "distance"` to downweight trials far from their peers.
+This computes all within-class pairwise distances in each band. Both
+options use Riemannian class means and the same log variance proportions.
+Check `rw$object$effective_n` in the example below for the effective trial counts.
+
+### Reproduce the previous settings
+
+Use the simulated trials above to compare the 0.4.1 and 0.4.0 defaults. For your own
+recordings, replace 128 with the sampling rate in Hz. The 45 Hz upper
+edge requires a sampling rate above 90 Hz.
+
+```r
+rw <- feat_ex_train(x[1:12], y, "RW_FBCSP", list(fs = 128))
+z <- feat_ex_test(x[13:16], rw$object)
+params_040 <- list(
+  fs = 128,
+  frequency_bands = list(c(8, 13), c(13, 30), c(30, 45)),
+  order = 6L, ncomps = 4L, weighting = "uniform"
+)
+rw_040 <- feat_ex_train(x[1:12], y, "RW_FBCSP", params_040)
+z_040 <- feat_ex_test(x[13:16], rw_040$object)
+c(current = ncol(z), previous = ncol(z_040))
+```
+
+The channel count and the smallest training rank across bands cap
+`ncomps`. For example, the three BNCI2014-004 channels allow at most
+three components per band. If you already have a fitted 0.4.0 object,
+`feat_ex_test()` reuses its saved bands, filter order, component count
+and spatial filters. Keep the classifier trained on those features.
 
 ## Check the package version
 
@@ -88,5 +113,5 @@ In 0.3.4, specify `feature` in
 object also supplies the feature name. The default `Riemannian` features
 use covariance entries in 0.3.4 and a whitened log map relative to the
 training reference in 0.3.7. Default `MSVAR` initialization uses random
-segments in 0.3.4 and deterministic starting points in 0.3.7. Refit the
-extractor and classifier together when changing versions.
+segments in 0.3.4 and deterministic starting points in 0.3.7. When
+changing the feature settings, refit the extractor and classifier together.

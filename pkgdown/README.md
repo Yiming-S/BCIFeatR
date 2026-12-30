@@ -29,12 +29,17 @@ provides the placeholders for the version, installation and example code.
 The site lives in `docs/`. Legacy preview links under `dev/` point to the
 corresponding current pages.
 
-The [benchmark directory](../benchmarks/defaults-0.4.0/) contains the measured
-0.4.0 results. The build uses `summary.csv` for the home page, the static
-comparison and the sortable viewer. It checks that the README table matches
-the CSV. After a verified rerun, regenerate that table with
-`Rscript --vanilla benchmarks/defaults-0.4.0/render.R --write`.
-Publishing documentation does not rerun the EEG experiments.
+The `benchmark_release` setting in `build-pages.R` identifies the measured
+version independently of the package version. The home page, static
+comparison and sortable viewer use [the 0.4.1 results](../benchmarks/defaults-0.4.1/)
+from `render.R` and `summary.csv`. The build checks the CSV version and the
+README table. The viewer requests versioned asset URLs and checks the
+version on every CSV row. The [0.4.0 results](../benchmarks/defaults-0.4.0/)
+remain available.
+
+Advance `benchmark_release` after a verified rerun and update the README with
+`Rscript --vanilla benchmarks/defaults-0.4.1/render.R --write`.
+Publishing the documentation does not rerun the EEG experiments.
 
 For local comparison only, use `Rscript --vanilla pkgdown/build-pages.R origin/main --preview`
 when the working tree contains a newer package version than `origin/main`.

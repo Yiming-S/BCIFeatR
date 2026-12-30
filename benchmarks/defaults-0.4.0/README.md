@@ -1,6 +1,6 @@
 # Cross-session motor imagery with BCIFeatR 0.4.0
 
-[Compare the methods](https://yiming-s.github.io/BCIFeatR/benchmarks.html) · [Download the summary](summary.csv) · [View the package source used for this run](https://github.com/Yiming-S/BCIFeatR/tree/b264b766eefc635aed6e2e5caa9bb8a035f91b6d)
+[Compare the methods](https://github.com/Yiming-S/BCIFeatR/blob/3e4de165d970679690f8bd2c6fd0c02cb7289647/README.md#real-data-validation) · [Download the summary](summary.csv) · [View the package source used for this run](https://github.com/Yiming-S/BCIFeatR/tree/b264b766eefc635aed6e2e5caa9bb8a035f91b6d)
 
 We compared 16 feature extractors and four classifiers on left versus right hand imagery. Every participant had a separate model for every held-out split. Each of the 20 methods was trained from scratch on 21 splits. These datasets also informed development of the package. The comparison describes the fixed settings and sessions below.
 

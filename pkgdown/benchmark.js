@@ -30,7 +30,8 @@
     return cells;
   }
 
-  function parse(csv) {
+  function parse(csv, version) {
+    if (!version) throw Error("Missing benchmark version");
     const lines = csv.trim().split(/\r?\n/);
     const header = fields(lines.shift());
     if (new Set(header).size !== header.length) throw Error("Duplicate header");
@@ -44,7 +45,7 @@
       if (!(group instanceof Map) || !methods.has(method) || group.has(method)) {
         throw Error("Unexpected dataset or method");
       }
-      if (get("version") !== "0.4.0" || +get("n_subjects") !== datasets[get("dataset")].participants) {
+      if (get("version") !== version || +get("n_subjects") !== datasets[get("dataset")].participants) {
         throw Error("Unexpected version or participant count");
       }
       const row = {method};
@@ -133,7 +134,7 @@
   async function start() {
     const panel = document.getElementById("benchmark-results");
     if (!panel) return;
-    const url = panel.dataset.summary;
+    const {summary: url, version} = panel.dataset;
     const link = document.createElement("a");
     link.href = url;
     link.textContent = "Download the summary CSV for both datasets";
@@ -141,7 +142,7 @@
     try {
       const response = await fetch(url);
       if (!response.ok) throw Error("HTTP " + response.status);
-      render(panel, parse(await response.text()));
+      render(panel, parse(await response.text(), version));
       document.getElementById("benchmark-fallback")?.setAttribute("hidden", "");
     } catch (error) {
       panel.textContent = "Interactive sorting is unavailable. The static comparison follows. ";

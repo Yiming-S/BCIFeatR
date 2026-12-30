@@ -61,7 +61,7 @@ Use [the selection guide](ALGORITHM_SELECTION_GUIDE.html) to choose among 16 val
 
 [`FB_TS`](reference/filter_bank_features.html) retains the requested time windows and bands. `TWSB` ranks them by validation accuracy within the training set. Pass raw trials to [`mf_train()`](reference/mf_train.html) to classify them by their distances to a set of covariance means.
 
-[`RW_FBCSP`](reference/filter_bank_features.html) uses equal trial weights by default (`weighting = "uniform"`) when estimating Riemannian class means in each band. Set `weighting = "distance"` in `params` to give less weight to trials far from others in the same class.
+[`RW_FBCSP`](reference/filter_bank_features.html) in 0.4.1 uses four bands (8–12, 12–16, 16–24 and 24–30 Hz), third-order filtering and two components per band. Trials have equal weight within each class. Set `order = 6L` or `weighting = "distance"` independently in `params`. See the [selection guide](ALGORITHM_SELECTION_GUIDE.html#reproduce-the-previous-settings) for the complete 0.4.0 settings. Saved models keep their fitted settings.
 
 ## CSP and MSVAR
 

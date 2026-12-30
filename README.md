@@ -132,8 +132,11 @@ all training trials. Use one fold ID per training trial to keep sessions
 together. See `?filter_bank_features` for the defaults and the alternative
 `RW_FBCSP` spatial filters.
 
-`RW_FBCSP` gives trials within each class equal weight by default
-(`weighting = "uniform"`). This skips pairwise distance calculations.
+`RW_FBCSP` uses four bands (8–12, 12–16, 16–24 and 24–30 Hz) with
+third-order filtering and two spatial components per band. This gives
+eight features for two classes. All trials within a class have equal
+weight by default (`weighting = "uniform"`), skipping pairwise distances.
+Set `order = 6L` to use sixth-order filtering with the same four bands.
 Set `weighting = "distance"` to downweight trials far from other members
 of their class. Both modes estimate Riemannian class means and spatial
 filters from the training trials only. Each band needs at least two
@@ -141,11 +144,16 @@ independent signal directions.
 
 ```r
 rw <- feat_ex_train(x_train, y_train, "RW_FBCSP", list(fs = 250))
-rw$object$weighting  # "uniform"
+sixth <- feat_ex_train(x_train, y_train, "RW_FBCSP", list(fs = 250, order = 6L))
 weighted <- feat_ex_train(x_train, y_train, "RW_FBCSP",
                           list(fs = 250, weighting = "distance"))
 weighted$object$effective_n
 ```
+
+To reproduce 0.4.0, set `frequency_bands = list(c(8, 13), c(13, 30), c(30, 45))`,
+`order = 6L` and `ncomps = 4L` in the parameter list. A saved model retains
+its fitted filters in `feat_ex_test()`. If you switch to the new defaults,
+refit the downstream classifier with the new features.
 
 ## Classifiers
 
@@ -223,7 +231,7 @@ fit <- feat_ex_train(
 
 ## Real-data validation
 
-**BCIFeatR 0.4.0** · [Interactive results](https://yiming-s.github.io/BCIFeatR/benchmarks.html) · [Summary CSV](benchmarks/defaults-0.4.0/summary.csv) · [Protocol and code](benchmarks/defaults-0.4.0/)
+**BCIFeatR 0.4.1** · [Interactive results](https://yiming-s.github.io/BCIFeatR/benchmarks.html) · [Summary CSV](benchmarks/defaults-0.4.1/summary.csv) · [Protocol and code](benchmarks/defaults-0.4.1/)
 
 We classified left versus right hand motor imagery in held-out sessions
 from the same participant. Each method made 3,440 test predictions across 21 folds.
@@ -243,38 +251,40 @@ accuracy and shortest mean time in each dataset.
 
 | Method | Zhou accuracy (%) | Zhou time (s) | BNCI accuracy (%) | BNCI time (s) |
 |:--|--:|--:|--:|--:|
-| `FBCSP` | **86.75 ± 3.51** | 8.957 ± 0.419 | 75.12 ± 13.92 | 3.478 ± 0.351 |
-| `RW_FBCSP` | 81.96 ± 8.95 | 17.239 ± 0.750 | 73.50 ± 14.44 | 7.967 ± 0.798 |
-| `CSP` | 81.40 ± 8.74 | 0.100 ± 0.005 | 73.36 ± 14.83 | 0.040 ± 0.006 |
-| `FB_TS` | 80.84 ± 3.40 | 5.952 ± 0.288 | 74.75 ± 12.36 | 2.391 ± 0.249 |
-| `bandpower` | 80.64 ± 6.10 | 5.267 ± 0.224 | 74.85 ± 12.42 | 2.152 ± 0.213 |
-| `TWSB` | 79.62 ± 3.40 | 16.157 ± 0.748 | 75.33 ± 13.33 | 6.065 ± 0.444 |
-| `MDM` | 77.71 ± 7.30 | 0.195 ± 0.006 | 73.35 ± 13.83 | 0.087 ± 0.009 |
-| `FBCSSP` | 77.02 ± 18.34 | 8.947 ± 0.428 | 74.06 ± 14.17 | 3.543 ± 0.387 |
-| `CSP + MSVAR` | 76.17 ± 9.02 | 19.021 ± 0.945 | 68.37 ± 14.02 | 27.560 ± 3.054 |
-| `Hjorth` | 76.04 ± 6.69 | 0.138 ± 0.009 | 73.91 ± 12.21 | 0.071 ± 0.009 |
-| `logvar` | 75.46 ± 8.83 | **0.037 ± 0.002** | 71.83 ± 14.52 | **0.017 ± 0.002** |
-| `ACM_TS` | 74.88 ± 9.14 | 0.435 ± 0.019 | 75.79 ± 13.05 | 0.121 ± 0.013 |
-| `Riemannian` | 74.57 ± 12.00 | 0.137 ± 0.007 | 73.78 ± 14.10 | 0.066 ± 0.007 |
-| `TS` | 74.57 ± 12.00 | 0.136 ± 0.009 | 73.78 ± 14.10 | 0.066 ± 0.006 |
-| `MF` | 74.52 ± 7.80 | 2.246 ± 0.344 | 72.83 ± 13.97 | 0.710 ± 0.118 |
-| `MSVAR (direct)` | 71.24 ± 10.85 | 33.845 ± 1.558 | 63.11 ± 13.04 | 27.727 ± 2.893 |
-| `MSVAR + LDA` | 67.22 ± 14.98 | 35.405 ± 1.610 | 62.84 ± 11.44 | 29.254 ± 3.315 |
-| `MVAR` | 66.37 ± 5.39 | 1.170 ± 0.051 | **76.03 ± 12.98** | 0.213 ± 0.022 |
-| `logvar_pca` | 63.50 ± 16.62 | 0.326 ± 0.011 | 57.00 ± 6.81 | 0.098 ± 0.010 |
-| `ATM` | 57.88 ± 1.45 | 0.195 ± 0.014 | 61.51 ± 7.03 | 0.098 ± 0.008 |
+| `RW_FBCSP` | **87.19 ± 4.54** | 5.689 ± 0.250 | **76.50 ± 14.27** | 2.330 ± 0.227 |
+| `FBCSP` | 86.75 ± 3.51 | 8.933 ± 0.429 | 75.12 ± 13.92 | 3.509 ± 0.348 |
+| `CSP` | 81.40 ± 8.74 | 0.097 ± 0.003 | 73.36 ± 14.83 | 0.039 ± 0.004 |
+| `FB_TS` | 80.84 ± 3.40 | 5.952 ± 0.276 | 74.75 ± 12.36 | 2.412 ± 0.242 |
+| `bandpower` | 80.64 ± 6.10 | 5.258 ± 0.250 | 74.85 ± 12.42 | 2.161 ± 0.214 |
+| `TWSB` | 79.62 ± 3.40 | 16.124 ± 0.811 | 75.33 ± 13.33 | 6.158 ± 0.524 |
+| `MDM` | 77.71 ± 7.30 | 0.195 ± 0.005 | 73.35 ± 13.83 | 0.087 ± 0.009 |
+| `FBCSSP` | 77.02 ± 18.34 | 8.960 ± 0.426 | 74.06 ± 14.17 | 3.576 ± 0.323 |
+| `CSP + MSVAR` | 76.17 ± 9.02 | 19.072 ± 0.899 | 68.37 ± 14.02 | 28.088 ± 3.059 |
+| `Hjorth` | 76.04 ± 6.69 | 0.131 ± 0.019 | 73.91 ± 12.21 | 0.069 ± 0.007 |
+| `logvar` | 75.46 ± 8.83 | **0.036 ± 0.002** | 71.83 ± 14.52 | **0.018 ± 0.002** |
+| `ACM_TS` | 74.88 ± 9.14 | 0.428 ± 0.014 | 75.79 ± 13.05 | 0.120 ± 0.011 |
+| `Riemannian` | 74.57 ± 12.00 | 0.136 ± 0.009 | 73.78 ± 14.10 | 0.067 ± 0.008 |
+| `TS` | 74.57 ± 12.00 | 0.136 ± 0.007 | 73.78 ± 14.10 | 0.066 ± 0.007 |
+| `MF` | 74.52 ± 7.80 | 2.241 ± 0.342 | 72.83 ± 13.97 | 0.718 ± 0.112 |
+| `MSVAR (direct)` | 71.24 ± 10.85 | 33.635 ± 1.455 | 63.11 ± 13.04 | 28.165 ± 2.864 |
+| `MSVAR + LDA` | 67.22 ± 14.98 | 35.208 ± 1.608 | 62.84 ± 11.44 | 29.840 ± 3.154 |
+| `MVAR` | 66.37 ± 5.39 | 1.156 ± 0.045 | 76.03 ± 12.98 | 0.206 ± 0.017 |
+| `logvar_pca` | 63.50 ± 16.62 | 0.319 ± 0.012 | 57.00 ± 6.81 | 0.099 ± 0.008 |
+| `ATM` | 57.88 ± 1.45 | 0.195 ± 0.011 | 61.51 ± 7.03 | 0.101 ± 0.008 |
 
 <!-- end benchmark table -->
 
 All 16 feature methods use the same shrinkage LDA. MDM, MF, direct MSVAR
-and CSP + MSVAR classify trials directly. We used the 0.4.0 defaults for
+and CSP + MSVAR classify trials directly. We used the 0.4.1 defaults for
 all optional arguments, including equal trial weights for `RW_FBCSP`.
 Required inputs included 250 Hz, four bands for FBCSP, FBCSSP and bandpower,
 and 6 or 3 components for PCA on Zhou or BNCI, respectively.
 
-The original preprocessing attenuates frequencies above 35 Hz on Zhou
-and 32 Hz on BNCI, limiting the signal in the default 30–45 Hz band of
-`RW_FBCSP`. The [interactive table](https://yiming-s.github.io/BCIFeatR/benchmarks.html)
+Compared with [0.4.0](benchmarks/defaults-0.4.0/summary.csv), mean
+`RW_FBCSP` accuracy rose from 81.96% to 87.19% on Zhou and from 73.50% to
+76.50% on BNCI. Ten of 13 participants improved. We used these same
+datasets to choose the new defaults, so the gains describe these sessions.
+The [interactive table](https://yiming-s.github.io/BCIFeatR/benchmarks.html)
 also reports balanced accuracy and separate training and prediction times.
 
 The [historical report](benchmarks/BCIFeatR_realdata_report.md) covers earlier versions.

@@ -7,14 +7,14 @@ MCCA fusion and SimAM attention).
 
 ## Test environments
 
-* Local check of BCIFeatR 0.4.0 on macOS 27.2.1, arm64, R 4.4.2.
+* Local check of BCIFeatR 0.4.1 on macOS 27.2.1, arm64, R 4.4.2.
 
 ## R CMD check results
 
 0 errors | 0 warnings | 0 notes
 
-* `R CMD check BCIFeatR_0.4.0.tar.gz` completed with status OK, including
-  1,266 passing test assertions, examples and vignette rebuilding.
+* `R CMD check BCIFeatR_0.4.1.tar.gz` completed with status OK, including
+  1,308 passing test assertions, examples and vignette rebuilding.
 
 ## Downstream dependencies
 
