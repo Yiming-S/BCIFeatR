@@ -21,7 +21,8 @@
 #'   energy is `O(1)` for ordinary samples as in the vanilla variant). For
 #'   `"corr"` it is the cross-channel coupling strength (default `0.1`; `0`
 #'   reduces to vanilla). Ignored by `"vanilla"`.
-#' @param eps Numerical-stability constant.
+#' @param eps Positive regularization relative to the mean squared deviation
+#'   about the trial center. The robust variant uses the median as its center.
 #' @return The re-weighted input, matching the input structure (matrix or list).
 #' @examples
 #' M <- matrix(rnorm(256 * 4), 256, 4)
@@ -34,33 +35,26 @@ simAM <- function(x,
                   eps = 1e-4) {
   method <- match.arg(method)
   if (is.null(lambda)) lambda <- if (method == "corr") 0.1 else 1
+  if (!is.numeric(eps) || length(eps) != 1L || !is.finite(eps) || eps <= 0) {
+    stop("`eps` must be a positive finite scalar.")
+  }
   is_single_mat <- is.matrix(x)
   if (is_single_mat) x <- list(x)
   stopifnot(is.list(x), all(vapply(x, is.matrix, logical(1))))
 
   out <- lapply(x, function(mat) {
-    if (method == "vanilla") {
-      mu <- mean(mat)
-      v  <- mean((mat - mu)^2)
-      energy <- (mat - mu)^2 / (4 * v + eps)
-
-    } else if (method == "robust") {
-      med <- stats::median(mat)
-      # Consistent (sigma-scale) robust spread via mad() (constant 1.4826), so
-      # the denominator auto-adapts to the data scale and the energy is O(1) for
-      # ordinary samples -- median/MAD then resist outliers. `lambda` is a
-      # scale-invariant relative bandwidth (default 1 ~ vanilla scaling).
-      s_rob <- stats::mad(mat) * lambda
-      energy <- (abs(mat - med))^2 / (4 * s_rob^2 + eps)
-
-    } else {                                           # "corr" (Co-SimAM)
-      mu <- mean(mat)
-      v  <- mean((mat - mu)^2)
-      e_base <- (mat - mu)^2 / (4 * v + eps)
+    center <- if (method == "robust") stats::median(mat) else mean(mat)
+    squared <- (mat - center)^2
+    v <- mean(squared)
+    if (v == 0) return(mat)
+    spread2 <- if (method == "robust") (stats::mad(mat, center) * lambda)^2 else v
+    energy <- squared / (4 * spread2 + eps * v)
+    if (method == "corr") {
       R <- suppressWarnings(stats::cor(mat))
       R[!is.finite(R)] <- 0
       diag(R) <- 0
-      energy <- e_base + lambda * (e_base %*% R)       # lambda = coupling strength
+      # Negative correlations can reduce the penalty to zero.
+      energy <- pmax(energy + lambda * (energy %*% R), 0)
     }
 
     weight <- 1 / (1 + energy)

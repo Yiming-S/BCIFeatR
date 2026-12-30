@@ -20,7 +20,8 @@ energy is \code{O(1)} for ordinary samples as in the vanilla variant). For
 \code{"corr"} it is the cross-channel coupling strength (default \code{0.1}; \code{0}
 reduces to vanilla). Ignored by \code{"vanilla"}.}
 
-\item{eps}{Numerical-stability constant.}
+\item{eps}{Positive regularization relative to the mean squared deviation
+about the trial center. The robust variant uses the median as its center.}
 }
 \value{
 The re-weighted input, matching the input structure (matrix or list).

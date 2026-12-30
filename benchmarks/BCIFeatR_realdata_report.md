@@ -1,4 +1,8 @@
-# BCIFeatR — Real-Data Test Report
+# BCIFeatR — Historical real-data test report
+
+The tables below retain the original results, including the BNCI MSVAR rerun
+with 0.3.4. The historical Riemannian feature used
+upper-triangular covariance entries with deterministic jitter.
 
 **Package:** BCIFeatR v0.3.3  ·  **Date:** 2026-06-28
 **Datasets:** Zhou 2016 (BIDS/EDF) · BNCI 2014-004 / "2b" (`.mat`)
@@ -8,11 +12,9 @@
 
 ## 1. TL;DR
 
-Every BCIFeatR feature method and classifier runs end-to-end on **real** motor-imagery
-EEG loaded through the lab loaders, and produces accuracies squarely in the published
-range for both datasets. Nothing crashed or returned `NA` on the standard pipeline; the
-only fragile path was the generative `CSP → MSVAR` classifier on the 3-channel BNCI data
-(documented in §5).
+The cross-session benchmark used nine feature extractors with shrinkage LDA,
+plus MDM and CSP followed by MSVAR. Section 5 describes the MSVAR failures
+and the partial rerun after the 0.3.4 change.
 
 | Dataset | Protocol | Best method | Best bal-acc | Chance |
 |---|---|---|---|---|
@@ -125,13 +127,12 @@ B04 very easy (≈0.95), B03 near chance (≈0.5–0.58) — the well-known BNCI
 
 ---
 
-## 4b. Within-session vs cross-session (session-drift analysis)
+## 4b. Within-session and cross-session protocols
 
-Same subjects, same methods, same shrinkage-LDA — only the split changes.
-**Within-session** = stratified 5-fold CV *inside each session* (train and test
-from the same recording); averaged over folds, sessions, and subjects.
-`Δ = within − cross` is the session-drift penalty (positive ⇒ cross-session is
-harder). CSP → MSVAR omitted here (near chance either way).
+Within-session scores average stratified five-fold results within each recording,
+then across sessions and subjects. Δ is the within-session score minus the
+cross-session score. The protocols differ in training size and, on BNCI,
+in which sessions contribute to the test set. MSVAR was omitted from this run.
 
 | Method | Zhou within | Zhou cross | Δ | BNCI within | BNCI cross | Δ |
 |---|---|---|---|---|---|---|
@@ -146,41 +147,19 @@ harder). CSP → MSVAR omitted here (near chance either way).
 | MVAR | 0.619 | 0.664 | −0.045 | 0.742 | 0.761 | −0.019 |
 | MDM | 0.820 | 0.784 | +0.036 | 0.719 | 0.733 | −0.014 |
 
-**Two clearly different regimes:**
-
-- **Zhou2016 has real session drift, and it hits covariance/tangent-space
-  methods hardest.** Tangent space (**+0.10**) and ACM_TS (**+0.09**) lose the
-  most going cross-session, with Riemannian/MDM/CSP/FBCSP down 0.03–0.05. This
-  is expected: the per-trial covariance geometry these methods rely on shifts
-  between sessions, so a reference/mean fit on other sessions transfers
-  imperfectly. Band-power/Hjorth/MVAR are roughly flat or slightly *better*
-  cross-session — they are drift-robust, and cross-session pools ~2× the
-  training trials (2 sessions vs 4/5 of one), which offsets the small drift.
-- **BNCI2b shows almost no drift** (all |Δ| ≤ 0.02, mostly ≤0). With only 3
-  fixed electrodes (C3/Cz/C4) the sessions are stable, and the larger
-  cross-session training set fully compensates — cross-session is essentially
-  free here.
-
-Takeaway: BCIFeatR's covariance/Riemannian features are the strongest *within*
-session, but they are also the most session-drift-sensitive — on a drifting
-dataset (Zhou) a within-session evaluation overstates their cross-session
-performance by ~0.1, whereas on a stable dataset (BNCI2b) the two agree.
+On Zhou2016, within-session TS scored 0.100 higher than cross-session TS.
+For BNCI FBCSP, the within-session mean was 0.7570 over all five sessions
+and 0.8077 over evaluation sessions 4 and 5 alone. The cross-session mean
+was 0.7625. The sign of this difference depends on the chosen sessions,
+so these results cannot isolate the effect of session drift.
 
 ---
 
 ## 5. Observations
 
-1. **Accuracies are literature-consistent.** Zhou2016 binary MI in the ~0.75–0.82 band
-   and BNCI-2b in the ~0.73–0.76 band match published cross-session results, so the whole
-   load → feature → classify path is behaving correctly on real data.
-
-2. **Channel count changes the winners — a nice cross-dataset signal.**
-   - On **14-channel** Zhou2016, *spatial/spectral* methods lead (CSP 0.81, bandpower
-     0.81, FBCSP 0.79); `MVAR` is **last** (0.66).
-   - On **3-channel** BNCI (C3/Cz/C4), spatial filtering has little to exploit, the
-     methods cluster tightly (~0.72–0.76), and **`MVAR` jumps to ~top (0.76)** alongside
-     FBCSP/ACM_TS. When spatial information is scarce, the autoregressive *dynamics* MVAR
-     captures become relatively more useful — exactly the behavior its design predicts.
+1. CSP had the highest mean on Zhou2016 and FBCSP on BNCI.
+2. MVAR scored 0.664 on Zhou2016 and 0.761 on BNCI. These datasets differ
+   in channel count, subjects and recording protocols.
 
 3. **MDM is a strong, tuning-free baseline** (0.78 on Zhou, 0.73 on BNCI) — competitive
    with CSP+LDA while needing no downstream classifier.
@@ -193,8 +172,7 @@ performance by ~0.1, whereas on a stable dataset (BNCI2b) the two agree.
    floors responsibility totals, falls back to a benign `A = 0, Q = I` empty-regime
    update, keeps seed covariances SPD, and guards k-means). MSVAR now runs for **every**
    subject (mean 0.590 ± 0.126; B01–B09 = 0.50/0.50/0.50/0.86/0.65/0.49/0.64/0.67/0.50);
-   on this 3-channel data it stays near chance — there is little regime-switching dynamics
-   for it to exploit after CSP — rather than erroring. The other 10 methods completed for
+   the other 10 methods completed for
    every subject/fold throughout.
 
 5. **Timing** (mean per fold, feature extraction + LDA): Zhou2016 ≈ 15 s, BNCI ≈ 6 s.
@@ -221,7 +199,8 @@ unambiguous:
 
 The tangent-vector norm equals the Riemannian distance to the reference (a
 metric identity) to 1.5e-15. Only the OAS shrinkage intensity differs from
-sklearn's variant (0.34%); both are valid estimators. Script: `numval.R`.
+sklearn's variant (0.34%). The historical mean error used an elementwise ratio. The current
+`numval.R` reports relative Frobenius error for the mean.
 
 ## 7. Reproducibility
 
@@ -232,16 +211,14 @@ sklearn's variant (0.34%); both are valid estimators. Script: `numval.R`.
 - Deterministic given the loaders; MSVAR seeded (`seed = 1`). Loaders depend on
   `edfReader`, `R.matlab`, `gsignal`; validation adds `reticulate` + Python
   `pyriemann`/`scikit-learn`.
-- BCIFeatR loaded from source; the lab loaders are unmodified.
+- BCIFeatR loaded from source with the original lab loaders.
+- For the current benchmark scripts, set `EEG_LOADER`, `ZHOU_DIR`, `BNCI_DIR`
+  and `BCI_OUT` to the loader file, dataset roots and a new output directory.
+  Both scripts stop on missing data or invalid predictions.
 
 ## 8. Conclusion
 
-BCIFeatR works correctly and competitively on two independent real MI-EEG
-datasets, with no failures on the standard feature→classifier pipeline and
-results in the published range. Its core Riemannian primitives match `pyriemann`
-to machine precision. The cross-dataset behavior is sensible: spatial methods win
-with many channels, AR/MVAR catches up with few, and covariance/tangent-space
-features are the strongest within-session but the most session-drift-sensitive
-(Zhou loses ~0.1 cross-session; stable BNCI2b loses ~0). The one code follow-up
-from this testing — hardening `CSP → MSVAR` / the MSVAR EM against degenerate
-low-dimensional inputs — has been fixed in v0.3.4.
+The historical tables describe two datasets and the specified protocols.
+The numerical table was computed at the original input scale. Follow-up
+checks found unit-dependent failures in 0.3.4. The [changelog](../NEWS.md)
+describes the numerical changes introduced in 0.3.5.

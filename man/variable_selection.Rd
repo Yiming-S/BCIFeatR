@@ -2,7 +2,7 @@
 % Please edit documentation in R/Riemannian_utils.R
 \name{variable_selection}
 \alias{variable_selection}
-\title{Perform SVD-weighted BH selection on tangent coordinates.}
+\title{Screen tangent coordinates with Benjamini-Hochberg adjusted p-values.}
 \usage{
 variable_selection(S, fdr_level = 0.05)
 }
@@ -12,8 +12,11 @@ variable_selection(S, fdr_level = 0.05)
 \item{fdr_level}{Benjamini-Hochberg threshold.}
 }
 \value{
-List with filtered \code{S} and selected feature \code{indices}.
+List with filtered \code{S}, selected feature \code{indices}, and
+\code{adjusted_p} for every input coordinate.
 }
 \description{
-Perform SVD-weighted BH selection on tangent coordinates.
+A one-sample t-test compares each original coordinate's mean to zero.
+Constant rows and rows with fewer than two observations receive p = 1.
+This exploratory screen does not test differences between class labels.
 }

@@ -1,3 +1,65 @@
+# BCIFeatR 0.3.7
+
+* `csp_msvar_train()` learns CSP filters and per-component training scales
+  together. Pass raw trials to `predict()` to reuse both. This classifier
+  retains relative component power by default. Standalone `msvar_train()`
+  and the MSVAR feature still default to per-trial scaling.
+* MSVAR now places windows of several lengths at evenly spaced positions
+  within each trial. Together with the pooled energy start this removes
+  random draws from the default fit. Use `control = list(segments = "random")`
+  for random segments, with `seed` to reproduce a draw.
+* Tied residual energies share quantile weights. If too few distinct
+  segments are available, training uses the pooled start and records the
+  reason. A zero EM tolerance now uses the full iteration budget.
+
+# BCIFeatR 0.3.6
+
+* MSVAR fits each class from two starting points. One uses the power of
+  whitened VAR residuals. The other aligns states from random segments by
+  innovation variance. Both pool weighted observations within each class
+  and preserve trial boundaries. The higher training likelihood wins.
+  `model$diagnostics` reports both likelihoods, the selected start, iteration
+  count and effective state occupancies. Refit models to use the new starts.
+* Per-trial RMS normalization remains the default. Set
+  `normalization = "training"` to learn channel scales across training trials
+  and preserve relative power at prediction. Both options center each trial.
+* The MSVAR forward recursion retains log probabilities across observations.
+  Smoothing handles unreachable states, conditional initialization starts
+  at p + 1, and transitions are between adjacent samples for all lag orders.
+* Corrected fixed-parameter updates, stability checks, segment initialization
+  and VAR likelihoods for regularized innovation covariances.
+
+# BCIFeatR 0.3.5
+
+Refit the feature extractor and downstream classifier together when upgrading.
+Older manifold filters use incompatible coordinates and require refitting.
+
+* OAS, Ledoit-Wolf and SPD operations use scale-relative thresholds.
+  Log and exponential maps now share whitened coordinates. The iterative
+  affine-invariant mean has a separate convergence tolerance and step control.
+* Tangent filtering now uses a consistent coordinate order, off-diagonal
+  weights and an orthogonal FGDA projection. Variable selection applies
+  Benjamini-Hochberg correction to the original coordinates. A fallback to
+  all coordinates is recorded separately from statistical discoveries.
+* The default Riemannian features now use the fitted reference and log map.
+  The earlier covariance representation remains available with
+  `representation = "covariance"`. Jitter is off by default.
+* The test transform infers the trained method and checks channel order,
+  feature width and tolerance. Training validates covariance caches against
+  the actual fold by default and excludes them from saved metadata.
+* CSP excludes directions with zero pooled variance. FBCSSP now honors both
+  stage counts and handles unequal band ranks. Filter-bank interfaces agree
+  on sample variance. Single-feature outputs keep one row per trial.
+* MIBIF treats class labels as categories. Fisher projection and PCA reuse
+  training coordinates. Band power now handles a single channel and tiny
+  positive powers. Hjorth and SimAM adapt to the input scale.
+* VAR estimates innovations directly from residuals. MSVAR uses the same
+  per-trial normalization for initialization, fitting and scoring, omits
+  globally flat channels and evaluates Gaussian emissions in log space.
+  Conditional regime occupancy excludes the lag-only samples.
+* Added regression tests and a leave-one-session-out vignette example.
+  Compared 0.3.4 and 0.3.5 on Zhou2016 and BNCI2014-004.
+
 # BCIFeatR 0.3.4
 
 Robustness fix from real-data testing (zhou2016, BNCI2014-004).

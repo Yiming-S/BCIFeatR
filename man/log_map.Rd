@@ -11,10 +11,10 @@ log_map(P_omega, P_i, eps = 1e-12)
 
 \item{P_i}{SPD matrix to be mapped to tangent space at \code{P_omega}.}
 
-\item{eps}{Eigenvalue floor for numerical stability.}
+\item{eps}{Minimum covariance eigenvalue relative to the largest one.}
 }
 \value{
-Symmetric tangent matrix.
+Symmetric matrix of whitened tangent coordinates for \code{\link[=exp_map]{exp_map()}}.
 }
 \description{
 Apply the affine-invariant logarithmic map to an SPD matrix.

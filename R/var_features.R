@@ -27,6 +27,7 @@ extract_mvar <- function(data, order = 3, include_Q = TRUE) {
   if (!is.list(data) || length(data) == 0L) {
     stop("`data` must be a non-empty trial list.")
   }
+  if (!.is_positive_intish_scalar(order)) stop("`order` must be a positive integer.")
   order <- as.integer(order)
   M1 <- as.matrix(data[[1]])
   n  <- ncol(M1)
@@ -36,15 +37,18 @@ extract_mvar <- function(data, order = 3, include_Q = TRUE) {
   nA <- n * n * order
   p_total <- if (isTRUE(include_Q)) nA + n else nA
 
-  feats <- t(vapply(data, function(tr) {
+  values <- vapply(data, function(tr) {
     M <- as.matrix(tr)
+    if (ncol(M) != n) stop("All trials must have the same number of channels.")
     if (nrow(M) <= order) {
       stop("Each trial must have more samples than the VAR order.")
     }
     fv <- fit_var(M, order)
     a  <- as.vector(fv$theta$A)
-    if (isTRUE(include_Q)) c(a, log(pmax(diag(fv$theta$Q), 1e-16))) else a
-  }, numeric(p_total)))
+    # fit_var already protects the innovation covariance in the trial's units.
+    if (isTRUE(include_Q)) c(a, log(diag(fv$theta$Q))) else a
+  }, numeric(p_total))
+  feats <- if (p_total == 1L) matrix(values, ncol = 1L) else t(values)
 
   # A is channels x (channels*order); as.vector() is column-major, so column c
   # encodes lag = ((c-1) %/% n)+1 and source channel = ((c-1) %% n)+1.

@@ -700,7 +700,7 @@ test_that("MSVAR is robust to degenerate / regime-collapsing low-dim input", {
   set.seed(1); n <- 16L; T <- 200L
   x <- lapply(seq_len(n), function(i) {
     t <- seq(0, 1, length.out = T); s <- sin(2 * pi * 10 * t)
-    cbind(s, s, s) * matrix(rep(c(1, 0.98, 1.02), each = T), T, 3) +
+    cbind(C3 = s, Cz = s, C4 = s) * matrix(rep(c(1, 0.98, 1.02), each = T), T, 3) +
       matrix(rnorm(T * 3, sd = 0.02), T, 3)
   })
   y <- factor(rep(c("a", "b"), length.out = n))

@@ -36,11 +36,19 @@ ATM/bandpower/Hjorth/MVAR/MSVAR.}
 \item{params}{Feature-specific parameter list. For SPD-based features (\code{TS},
 \code{ACM_TS}, \code{Riemannian}) the optional field \code{params$metric} selects the
 tangent-space reference metric (\code{"euclid"} default, \code{"logeuclid"},
-\code{"riemann"}). For \code{TS}/\code{Riemannian} an optional \code{params$cov_list} of
-pre-computed per-trial covariance matrices bypasses recomputation and is
-useful when the same trial list is reused across CV folds.}
+\code{"riemann"}). \code{Riemannian} returns the unweighted upper triangle of
+the whitened log map in column order. Use \code{representation = "covariance"}
+to extract covariance entries instead. Optional deterministic perturbation
+\code{jitter_sd} defaults to zero. For \code{ACM_TS} and \code{Riemannian}, \code{use_filter}
+can be FALSE (default), TRUE for variable selection, or \code{"fgda"} for
+supervised filtering. For \code{TS} and \code{Riemannian}, \code{cov_list} accepts raw
+trial covariances for one session in training order, without preprocessing
+or SimAM. By default they are checked against the named estimator.
+Use \code{skip_validation = TRUE} to reuse a previously verified cache without
+recomputing it. For \code{FBCSSP}, \code{ncomps} accepts one count or two stage counts.
+For \code{MSVAR}, \code{normalization} is \code{"trial"} or \code{"training"}. See \code{\link[=msvar_train]{msvar_train()}}.}
 
-\item{epsilon}{Numerical floor used in SPD operations.}
+\item{epsilon}{Relative eigenvalue floor for SPD operations, stored for testing.}
 
 \item{simplify}{Whether to unwrap a single-session return to a single object.}
 
@@ -50,6 +58,8 @@ already validated inputs upstream; never set this on untrusted data.}
 }
 \value{
 List with \code{features} matrix and \code{object}; or list of such results for sessions.
+For \code{TS}, \code{ACM_TS} and \code{Riemannian}, \code{object$coordinates} gives the
+matrix row, column and multiplier for each feature in output order.
 }
 \description{
 Supports both trial-list input (\code{x} is list of matrices) and session-list input

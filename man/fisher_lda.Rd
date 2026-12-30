@@ -12,7 +12,10 @@ fisher_lda(x, label)
 \item{label}{Binary label vector of length \code{n}.}
 }
 \value{
-List with projection \code{direction} and normalized sample \code{score}.
+List with unit projection \code{direction} and standardized sample
+\code{score} from projecting the original observations. When within-class
+scatter is singular, a separating direction with zero within-class
+variance takes precedence. Identical class means raise an error.
 }
 \description{
 Compute Fisher LDA direction for binary classes.

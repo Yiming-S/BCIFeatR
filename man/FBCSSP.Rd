@@ -2,7 +2,7 @@
 % Please edit documentation in R/CSPFilter.R
 \name{FBCSSP}
 \alias{FBCSSP}
-\title{Train two-stage Filter Bank Common Sparse Spatial Pattern filters.}
+\title{Train two-stage filter-bank CSP filters.}
 \usage{
 FBCSSP(
   data_list,
@@ -30,8 +30,10 @@ FBCSSP(
 \item{ncomps2}{Components for stage-2 (across concatenated stage-1 outputs).}
 }
 \value{
-List with combined filters, second-stage filter, projected patterns, and features.
+List with combined filters, second-stage filter, projected patterns,
+log sample variances (one row per trial), and eigen ratios.
 }
 \description{
-Train two-stage Filter Bank Common Sparse Spatial Pattern filters.
+The second CSP operates on concatenated band projections. Each returned
+per-band filter incorporates its block of the second-stage projection.
 }

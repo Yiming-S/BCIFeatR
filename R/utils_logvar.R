@@ -3,9 +3,8 @@
 
 #' Compute column-wise sample variance without `apply()` overhead.
 #'
-#' `apply(X, 2, var)` is the idiomatic choice but ~5-10x slower than this
-#' closed-form on matrices with many columns, which matters on FBCSP /
-#' logvar hot paths that call it once per trial per band.
+#' Subtract the mean before squaring to avoid integer overflow and
+#' cancellation when the signal has a large baseline.
 #'
 #' @param X Numeric matrix with observations in rows.
 #' @return Numeric vector of unbiased column variances (NA when n < 2).
@@ -13,8 +12,15 @@
 .col_vars <- function(X) {
   n <- nrow(X)
   if (n < 2L) return(rep(NA_real_, ncol(X)))
-  m <- colMeans(X)
-  (colMeans(X * X) - m * m) * (n / (n - 1))
+  centered <- X - rep(unname(colMeans(X)), each = n)
+  colSums(centered * centered) / (n - 1L)
+}
+
+# Use the finite sentinel only for exact zeros. A change of units can make
+# valid positive powers arbitrarily small without erasing their differences.
+.log_power <- function(power) {
+  power[power == 0] <- 1e-16
+  log(power)
 }
 
 #' Compute log-variance features for vector, matrix, or trial-list inputs.
@@ -46,8 +52,7 @@ log_var <- function(data) {
     }
   }
   # Clamp `-Inf` from zero-variance channels to a finite floor.
-  infinite <- is.infinite(out)
-  if (any(infinite)) out[infinite] <- log(1e-16)
+  out[is.infinite(out) & out < 0] <- log(1e-16)
   out
 }
 

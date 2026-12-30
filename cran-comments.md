@@ -6,22 +6,18 @@ features, MDM and MSVAR classifiers, MCCA fusion, SimAM attention).
 
 ## Test environments
 
-* local: macOS, R 4.4.2
-* GitHub Actions (r-lib/actions): ubuntu-latest, macOS-latest, windows-latest
-  (R release), via .github/workflows/R-CMD-check.yaml
+* Local check of BCIFeatR 0.3.7 on macOS 27.2.1, arm64, R 4.4.2.
 
 ## R CMD check results
 
-0 errors | 0 warnings | 1 note
+0 errors | 0 warnings | 0 notes
 
-* The only local NOTE ("checking for future file timestamps ... unable to
-  verify current time") is environmental (no network access to the time server
-  during the check) and does not occur on CRAN's build machines.
-* On first submission the standard "New submission" NOTE is expected.
+* `R CMD check BCIFeatR_0.3.7.tar.gz` completed with status OK, including
+  929 passing test assertions, examples and vignette rebuilding.
 
 ## Downstream dependencies
 
-There are currently no reverse dependencies.
+Reverse dependencies were not checked in this local run.
 
 ## Notes
 

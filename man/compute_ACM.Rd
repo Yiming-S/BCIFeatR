@@ -19,7 +19,9 @@ compute_acm(x, order = 2, delay = 1, shrinkage = c("no", "LW", "oas"))
 \item{shrinkage}{Covariance estimator: \code{no}, \code{LW}, or \code{oas}.}
 }
 \value{
-SPD covariance matrix or list of matrices matching input shape.
+A covariance matrix or list of matrices matching input shape.
+Sample covariance can be singular, for example with fewer time points
+than embedded variables.
 }
 \description{
 Compute augmented covariance matrices from delayed embeddings.

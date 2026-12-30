@@ -13,8 +13,7 @@
 Numeric vector of unbiased column variances (NA when n < 2).
 }
 \description{
-\code{apply(X, 2, var)} is the idiomatic choice but ~5-10x slower than this
-closed-form on matrices with many columns, which matters on FBCSP /
-logvar hot paths that call it once per trial per band.
+Subtract the mean before squaring to avoid integer overflow and
+cancellation when the signal has a large baseline.
 }
 \keyword{internal}

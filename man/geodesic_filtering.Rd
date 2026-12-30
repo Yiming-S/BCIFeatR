@@ -11,9 +11,11 @@ geodesic_filtering(P_x, P_omega, W_tilde, epsilon = 1e-06)
 
 \item{P_omega}{Reference manifold point.}
 
-\item{W_tilde}{Tangent-space selector weights.}
+\item{W_tilde}{Vector of coordinate weights, or a matrix whose columns
+span the subspace to retain. Uses the row-major upper triangle with
+scaled off-diagonal entries returned by \code{\link[=map_2_tangent_space]{map_2_tangent_space()}}.}
 
-\item{epsilon}{Unused placeholder for interface compatibility.}
+\item{epsilon}{Minimum covariance eigenvalue relative to the largest one.}
 }
 \value{
 Filtered SPD matrix.

@@ -2,7 +2,7 @@
 "_PACKAGE"
 
 #' @importFrom stats cov var sd prcomp p.adjust t.test cor median mad
-#' @importFrom stats dist hclust cutree kmeans runif
+#' @importFrom stats dist hclust cutree runif
 #' @importFrom utils combn head modifyList
 #' @importFrom gsignal butter filtfilt pwelch
 NULL

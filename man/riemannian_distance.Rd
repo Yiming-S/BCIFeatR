@@ -11,7 +11,7 @@ riemannian_distance(A, B, eps = 1e-12)
 
 \item{B}{Second SPD matrix.}
 
-\item{eps}{Eigenvalue floor for numerical stability.}
+\item{eps}{Minimum covariance eigenvalue relative to the largest one.}
 }
 \value{
 Scalar geodesic distance.

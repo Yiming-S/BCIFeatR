@@ -3,5 +3,7 @@ BCIFeatR_.*\.tar\.gz$
 ^cran-comments\.md$
 ^benchmarks$
 ^_pkgdown\.yml$
+^pkgdown$
 ^docs$
 ^LICENSE\.md$
+^CITATION\.cff$

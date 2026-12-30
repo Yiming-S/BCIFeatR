@@ -19,7 +19,9 @@ multiclass_csp(
 
 \item{labels}{Class labels for each trial.}
 
-\item{ncomps}{Number of components kept per class pair.}
+\item{ncomps}{Number of components kept per class pair, capped at the
+smallest rank of the pooled class-pair scatter matrices. Directions with
+zero variance in both classes are excluded before estimating filters.}
 
 \item{mean_type}{Class covariance mean type: \code{euclidean} or \code{riemannian}.}
 

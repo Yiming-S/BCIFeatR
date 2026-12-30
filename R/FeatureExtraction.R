@@ -7,7 +7,9 @@
 #' @param x A scalar value or a single-element list containing a scalar.
 #' @return Scalar value used by downstream parameter readers.
 .as_scalar_param <- function(x) {
-  if (is.list(x)) x[[1]] else x
+  if (!is.list(x)) return(x)
+  if (length(x) != 1L) stop("A parameter list wrapper must contain exactly one value.")
+  x[[1L]]
 }
 
 #' Subset trial matrices to a channel index set (no-op for the full set).
@@ -18,7 +20,12 @@
 .apply_channel_subset <- function(trials, ch) {
   if (is.null(ch)) return(trials)
   nch <- ncol(as.matrix(trials[[1]]))
-  if (setequal(ch, seq_len(nch))) return(trials)
+  if (!is.numeric(ch) || !length(ch) || any(!is.finite(ch)) ||
+      any(ch < 1 | ch != floor(ch)) || anyDuplicated(ch)) {
+    stop("Use unique positive integer channel indices.")
+  }
+  if (any(ch > nch)) stop("Channel index exceeds the number of input channels.")
+  if (identical(ch, seq_len(nch))) return(trials)
   lapply(trials, function(M) as.matrix(M)[, ch, drop = FALSE])
 }
 
@@ -49,23 +56,30 @@
   nb <- length(filters)
   if (identical(mode, "concat")) {
     nf <- sum(vapply(filters, ncol, integer(1)))
-    t(vapply(trials, function(M) {
+    .trial_rows(trials, function(M) {
       M <- as.matrix(M)
       unlist(lapply(seq_len(nb), function(b) {
         proj <- gsignal::filtfilt(bank[[b]], M) %*% filters[[b]]
-        log(pmax(.col_vars(proj), 1e-16))
+        .log_power(.col_vars(proj))
       }))
-    }, numeric(nf)))
+    }, nf)
   } else {
     nf <- ncol(filters[[1]])
-    t(vapply(trials, function(M) {
+    .trial_rows(trials, function(M) {
       M <- as.matrix(M)
       acc <- Reduce(`+`, lapply(seq_len(nb), function(b) {
         gsignal::filtfilt(bank[[b]], M) %*% filters[[b]]
       }))
-      log(pmax(.col_vars(acc), 1e-16))
-    }, numeric(nf)))
+      .log_power(.col_vars(acc))
+    }, nf)
   }
+}
+
+# vapply simplifies a single feature to a vector, so t() alone would swap
+# trials and features for this case. Keep the row contract for all widths.
+.trial_rows <- function(x, f, width) {
+  if (width == 1L) return(do.call(rbind, lapply(x, f)))
+  t(vapply(x, f, numeric(width)))
 }
 
 #' Apply second-stage CSP projection when provided.
@@ -94,7 +108,7 @@
 .extract_upper_tri_features <- function(mats, mask = NULL) {
   stopifnot(is.list(mats), length(mats) > 0L)
   if (is.null(mask)) mask <- upper.tri(mats[[1]], diag = TRUE)
-  feats <- t(vapply(mats, function(M) M[mask], numeric(sum(mask))))
+  feats <- .trial_rows(mats, function(M) M[mask], sum(mask))
   list(features = feats, mask = mask)
 }
 
@@ -161,6 +175,13 @@
   if (is.null(params)) params <- list()
   if (!is.list(params)) stop("`params` must be a list.")
 
+  if (feature %in% c("Riemannian", "ACM_TS")) {
+    if (is.null(params$use_filter)) params$use_filter <- FALSE
+    if (!(isTRUE(params$use_filter) || isFALSE(params$use_filter) ||
+          identical(params$use_filter, "fgda"))) {
+      stop("`params$use_filter` must be TRUE, FALSE, or 'fgda'.")
+    }
+  }
   if (feature == "logvar_pca") {
     if (!.is_positive_intish_scalar(params$ncomps)) {
       stop("`params$ncomps` must be a positive integer for logvar_pca.")
@@ -181,17 +202,15 @@
       params$ncomps <- if (feature == "FBCSSP") c(3L, 3L) else 5L
     }
     ncomps <- .as_scalar_param(params$ncomps)
-    if (!is.numeric(ncomps) || any(!is.finite(ncomps)) || any(ncomps <= 0)) {
-      stop("`params$ncomps` must contain positive values for FBCSP/FBCSSP.")
+    allowed_lengths <- if (feature == "FBCSSP") 1:2 else 1L
+    if (!is.numeric(ncomps) || !length(ncomps) %in% allowed_lengths ||
+        any(!is.finite(ncomps)) || any(ncomps <= 0 | ncomps != floor(ncomps))) {
+      stop("`params$ncomps` must be a positive integer or two stage counts for FBCSSP.")
     }
     params$ncomps <- ncomps
     if (!is.null(params$channels)) {
       channels <- .as_scalar_param(params$channels)
-      if (!is.numeric(channels) || any(!is.finite(channels)) ||
-          any(channels < 1) || any(as.integer(channels) != channels)) {
-        stop("`params$channels` must contain positive integer channel indices.")
-      }
-      params$channels <- as.integer(channels)
+      params$channels <- channels
     }
   } else if (feature == "TS") {
     if (is.null(params$cov_type)) params$cov_type <- "oas"
@@ -212,6 +231,9 @@
   } else if (feature == "Riemannian") {
     if (is.null(params$cov_type)) params$cov_type <- "oas"
     .resolve_cov_fun(params$cov_type)
+    if (is.null(params$representation)) params$representation <- "logmap"
+    params$representation <- match.arg(params$representation, c("logmap", "covariance"))
+    if (is.null(params$jitter_sd)) params$jitter_sd <- 0
     if (!is.null(params$jitter_sd) &&
         (!is.numeric(params$jitter_sd) || length(params$jitter_sd) != 1L ||
          !is.finite(params$jitter_sd) || params$jitter_sd < 0)) {
@@ -258,6 +280,8 @@
     }
     params$M <- as.integer(params$M)
     params$p <- as.integer(params$p)
+    if (is.null(params$normalization)) params$normalization <- "trial"
+    params$normalization <- match.arg(params$normalization, c("trial", "training"))
     if (is.null(params$include_occupancy)) params$include_occupancy <- FALSE
     if (!is.logical(params$include_occupancy) || length(params$include_occupancy) != 1L) {
       stop("`params$include_occupancy` must be a logical scalar for MSVAR.")
@@ -451,6 +475,31 @@
   }
 }
 
+# Keep positional input for unnamed training trials. When labels exist, never
+# project a matrix with missing, duplicated or permuted electrode names.
+.channel_schema <- function(x) {
+  labels <- colnames(x[[1L]])
+  if (!is.null(labels) && (anyNA(labels) || any(!nzchar(labels)) || anyDuplicated(labels))) {
+    stop("Training channel names must be unique and non-empty.")
+  }
+  schema <- list(n_channels = ncol(x[[1L]]), channel_names = labels)
+  .check_channels(x, schema)
+  schema
+}
+
+.check_channels <- function(x, schema) {
+  if (is.null(schema)) return(invisible(NULL))
+  for (i in seq_along(x)) {
+    if (!identical(ncol(x[[i]]), schema$n_channels)) {
+      stop(sprintf("Trial %d must have %d channels.", i, schema$n_channels))
+    }
+    if (!identical(colnames(x[[i]]), schema$channel_names)) {
+      stop(sprintf("Trial %d channel names and order must match training data.", i))
+    }
+  }
+  invisible(NULL)
+}
+
 #' Validate label vector/list against trial count.
 #'
 #' @param labels Labels to validate.
@@ -530,8 +579,9 @@
     feature = feature,
     n_trials = nrow(feats),
     n_features = ncol(feats),
+    feature_names = colnames(feats),
     preprocess = preprocess_method,
-    version = "0.3",
+    version = as.character(utils::packageVersion("BCIFeatR")),
     params = params
   )
 }
@@ -560,6 +610,59 @@
 }
 
 
+# Validate cached covariances against this fold before accepting them. A bare
+# matrix list carries no evidence of the trial order or estimator that made it.
+.trial_covariances <- function(trials, cov_type, cache, skip_validation) {
+  estimate <- .resolve_cov_fun(cov_type)
+  if (is.null(cache)) return(lapply(trials, estimate))
+  if (!is.list(cache) || length(cache) != length(trials)) {
+    stop("`cov_list` must contain one covariance per training trial.")
+  }
+  if (!is.null(names(cache)) && !is.null(names(trials)) &&
+      !identical(names(cache), names(trials))) {
+    stop("`cov_list` trial names and order must match the training fold.")
+  }
+  p <- ncol(trials[[1L]])
+  for (j in seq_along(cache)) {
+    M <- cache[[j]]
+    if (!is.numeric(M) || !identical(dim(M), c(p, p)) || any(!is.finite(M)) ||
+        max(abs(M - t(M))) > 1e-10 * max(abs(M))) {
+      stop(sprintf("`cov_list[[%d]]` must be a finite symmetric %d x %d matrix.", j, p, p))
+    }
+    if (!isTRUE(skip_validation)) {
+      ref <- estimate(trials[[j]])
+      if (max(abs(M - ref)) > 1e-9 * max(abs(ref))) {
+        stop(sprintf("`cov_list[[%d]]` does not match the trial, order or estimator.", j))
+      }
+    }
+  }
+  cache
+}
+
+.fit_manifold_filter <- function(covs, labels, method, epsilon, metric) {
+  if (isFALSE(method)) return(NULL)
+  if (identical(method, "fgda")) {
+    return(fgda_filters(covs, labels, epsilon = epsilon, metric = metric))
+  }
+  riem_var_select(covs, epsilon = epsilon, metric = metric)
+}
+
+.filter_covariances <- function(covs, filter, epsilon) {
+  if (is.null(filter)) return(covs)
+  lapply(covs, geodesic_filtering, P_omega = filter$P_omega,
+         W_tilde = filter$W_tilde, epsilon = epsilon)
+}
+
+.riemannian_features <- function(covs, object, epsilon) {
+  # A missing representation denotes an older, covariance-based object.
+  if (identical(object$representation, "logmap")) {
+    roots <- .spd_roots(object$mean_cov, epsilon)
+    covs <- lapply(covs, function(M) log_map(roots, M, eps = epsilon))
+  }
+  flat <- .extract_upper_tri_features(covs, object$mask)
+  .add_deterministic_jitter(flat$features, object$jitter_sd)
+}
+
 #' Train feature extractors and compute feature matrix.
 #'
 #' Supports both trial-list input (`x` is list of matrices) and session-list input
@@ -573,15 +676,25 @@
 #' @param params Feature-specific parameter list. For SPD-based features (`TS`,
 #'   `ACM_TS`, `Riemannian`) the optional field `params$metric` selects the
 #'   tangent-space reference metric (`"euclid"` default, `"logeuclid"`,
-#'   `"riemann"`). For `TS`/`Riemannian` an optional `params$cov_list` of
-#'   pre-computed per-trial covariance matrices bypasses recomputation and is
-#'   useful when the same trial list is reused across CV folds.
-#' @param epsilon Numerical floor used in SPD operations.
+#'   `"riemann"`). `Riemannian` returns the unweighted upper triangle of
+#'   the whitened log map in column order. Use `representation = "covariance"`
+#'   to extract covariance entries instead. Optional deterministic perturbation
+#'   `jitter_sd` defaults to zero. For `ACM_TS` and `Riemannian`, `use_filter`
+#'   can be FALSE (default), TRUE for variable selection, or `"fgda"` for
+#'   supervised filtering. For `TS` and `Riemannian`, `cov_list` accepts raw
+#'   trial covariances for one session in training order, without preprocessing
+#'   or SimAM. By default they are checked against the named estimator.
+#'   Use `skip_validation = TRUE` to reuse a previously verified cache without
+#'   recomputing it. For `FBCSSP`, `ncomps` accepts one count or two stage counts.
+#'   For `MSVAR`, `normalization` is `"trial"` or `"training"`. See [msvar_train()].
+#' @param epsilon Relative eigenvalue floor for SPD operations, stored for testing.
 #' @param simplify Whether to unwrap a single-session return to a single object.
 #' @param skip_validation When `TRUE`, bypasses the per-trial finiteness and
 #'   label-contract checks. Intended for tight CV loops where callers have
 #'   already validated inputs upstream; never set this on untrusted data.
 #' @return List with `features` matrix and `object`; or list of such results for sessions.
+#'   For `TS`, `ACM_TS` and `Riemannian`, `object$coordinates` gives the
+#'   matrix row, column and multiplier for each feature in output order.
 #' @examples
 #' set.seed(1)
 #' x <- lapply(1:8, function(i) matrix(rnorm(128 * 4), 128, 4))
@@ -600,6 +713,7 @@ featEx4Train <- function(x, y, feature,
                       "bandpower", "Hjorth", "MVAR", "MSVAR")
   feature <- match.arg(feature, valid_features)
   params <- .validate_feature_params(feature, params)
+  .check_spd_epsilon(epsilon)
   if (!isTRUE(skip_validation)) .validate_train_contract(x, y, feature)
   # Resolve SPD mean metric once; individual branches read it below.
   metric <- if (is.null(params$metric)) "euclid" else
@@ -608,6 +722,15 @@ featEx4Train <- function(x, y, feature,
   input_is_session_list <- is.list(x[[1]])
   n_sess <- if (input_is_session_list) length(x) else 1L
 
+  cache <- params$cov_list
+  params$cov_list <- NULL
+  simam_spec <- .normalize_simam_spec(params$simam)
+  preproc_spec <- .normalize_preprocess_spec(params$preprocess)
+  if (!is.null(cache) && (!feature %in% c("TS", "Riemannian") ||
+                          input_is_session_list || isTRUE(simam_spec$enabled) ||
+                          preproc_spec$method != "none")) {
+    stop("`cov_list` requires a single raw trial list for TS or Riemannian without preprocessing or SimAM.")
+  }
   result <- vector("list", n_sess)
   for (i in seq_len(n_sess)) {
     # Unify input handling so each iteration works on a single session.
@@ -620,9 +743,8 @@ featEx4Train <- function(x, y, feature,
     }
 
     # Optional SimAM attention re-weighting precedes channel preprocessing.
-    simam_spec    <- .normalize_simam_spec(params$simam)
+    schema <- .channel_schema(session_x)
     session_x_att <- .apply_simam(session_x, simam_spec)
-    preproc_spec <- .normalize_preprocess_spec(params$preprocess)
     preproc_obj  <- .fit_trial_preprocessor(session_x_att, preproc_spec, epsilon = epsilon)
     # All feature branches operate on the same preprocessed trials.
     session_x_proc <- .apply_trial_preprocessor(session_x_att, preproc_obj)
@@ -633,6 +755,7 @@ featEx4Train <- function(x, y, feature,
 
     } else if (feature == "logvar_pca") {
       ncomps <- params$ncomps
+      if (ncomps > ncol(session_x_proc[[1L]])) stop("`ncomps` exceeds the channel count.")
       Xall <- do.call(rbind, session_x_proc)
       pca_res <- logvar_transform(Xall, NULL, FALSE, ncomps)
       pca_mod <- pca_res$pca_model
@@ -675,82 +798,37 @@ featEx4Train <- function(x, y, feature,
                   frequency_bands = frequency_bands, order = order,
                   channels = ch, mode = mode)
 
-    } else if (feature == "TS") {
-      cov_type_ts <- if (is.null(params$cov_type)) "oas" else tolower(params$cov_type)
-      cov_fun <- .resolve_cov_fun(cov_type_ts)
-      # Accept a pre-computed cov list to avoid recomputation across CV folds.
-      cov_list <- if (!is.null(params$cov_list)) params$cov_list else
-        lapply(session_x_proc, function(tr) cov_fun(as.matrix(tr)))
-      # Map SPD covariances to a Euclidean tangent space for linear models.
-      tg <- map_2_tangent_space(cov_list, epsilon = epsilon, metric = metric)
-      feats <- t(tg$S)
-      obj <- list(tangent_ref = tg$P_omega, cov_type = cov_type_ts,
-                  metric = metric, varsel = NULL)
-
-    } else if (feature == "ACM_TS") {
-      # Build augmented covariance matrices from delayed channel embeddings.
-      cov_list <- compute_ACM(
-        session_x_proc,
-        params$order,
-        params$delay,
-        params$shrinkage
-      )
-      extra_obj <- NULL
-      if (isTRUE(params$use_filter)) {
-        vs <- riem_var_select(cov_list, epsilon = epsilon)
-        # Filter in tangent space, then map back to SPD before final vectorization.
-        cov_list <- lapply(
-          cov_list, geodesic_filtering,
-          P_omega = vs$P_omega, W_tilde = vs$W_tilde, epsilon = epsilon
-        )
-        extra_obj <- vs
-      }
-      tg <- map_2_tangent_space(cov_list, epsilon = epsilon, metric = metric)
-      feats <- t(tg$S)
-      obj <- list(
-        tangent_ref = tg$P_omega,
-        varsel = extra_obj,
-        order = params$order,
-        delay = params$delay,
-        shrinkage = params$shrinkage,
-        metric = metric
-      )
-
-    } else if (feature == "Riemannian") {
-      cov_type_riem <- if (is.null(params$cov_type)) "oas" else tolower(params$cov_type)
-      cov_fun <- .resolve_cov_fun(cov_type_riem)
-      cov_list <- if (!is.null(params$cov_list)) params$cov_list else
-        lapply(session_x_proc, function(tr) cov_fun(as.matrix(tr)))
-      jitter_sd <- if (is.null(params$jitter_sd)) 1e-8 else params$jitter_sd
-
-      if (isTRUE(params$use_filter)) {
-        vs <- riem_var_select(cov_list, epsilon = epsilon)
-        # Geodesic filtering keeps the result on the SPD manifold.
-        cov_list <- lapply(
-          cov_list, geodesic_filtering,
-          P_omega = vs$P_omega, W_tilde = vs$W_tilde, epsilon = epsilon
-        )
-        flat <- .extract_upper_tri_features(cov_list)
-        feats <- flat$features
-        obj <- list(
-          varsel = vs,
-          mask = flat$mask,
-          cov_type = cov_type_riem,
-          jitter_sd = 0,
-          use_filter = TRUE
-        )
+    } else if (feature %in% c("TS", "ACM_TS", "Riemannian")) {
+      if (feature == "ACM_TS") {
+        cov_list <- compute_ACM(session_x_proc, params$order, params$delay, params$shrinkage)
+        obj <- list(order = params$order, delay = params$delay, shrinkage = params$shrinkage)
       } else {
-        flat <- .extract_upper_tri_features(cov_list)
-        # Deterministic jitter avoids exact duplicate columns without RNG side effects.
-        feats <- .add_deterministic_jitter(flat$features, jitter_sd = jitter_sd)
-        obj <- list(
-          mean_cov = riemannian_mean(simplify2array(cov_list), metric = metric),
-          mask = flat$mask,
-          cov_type = cov_type_riem,
-          jitter_sd = jitter_sd,
-          use_filter = FALSE,
-          metric = metric
-        )
+        cov_list <- .trial_covariances(session_x_proc, params$cov_type, cache, skip_validation)
+        obj <- list(cov_type = tolower(params$cov_type))
+      }
+      obj$metric <- metric
+      if (feature != "TS") {
+        obj$use_filter <- params$use_filter
+        obj$varsel <- .fit_manifold_filter(cov_list, session_y, params$use_filter, epsilon, metric)
+        cov_list <- .filter_covariances(cov_list, obj$varsel, epsilon)
+      }
+      if (feature == "Riemannian") {
+        obj$representation <- params$representation
+        obj$jitter_sd <- params$jitter_sd
+        obj$mask <- upper.tri(cov_list[[1L]], diag = TRUE)
+        ij <- which(obj$mask, arr.ind = TRUE)
+        obj$coordinates <- data.frame(row = ij[, 1], column = ij[, 2], multiplier = 1)
+        if (obj$representation == "logmap") {
+          obj$mean_cov <- riemannian_mean(cov_list, epsilon = epsilon, metric = metric)
+        }
+        feats <- .riemannian_features(cov_list, obj, epsilon)
+      } else {
+        tg <- map_2_tangent_space(cov_list, epsilon = epsilon, metric = metric)
+        obj$tangent_ref <- tg$P_omega
+        index <- .tangent_index(nrow(tg$P_omega))
+        obj$coordinates <- data.frame(row = index$ij[, 1], column = index$ij[, 2],
+                                      multiplier = index$scale)
+        feats <- t(tg$S)
       }
 
     } else if (feature == "ATM") {
@@ -789,7 +867,8 @@ featEx4Train <- function(x, y, feature,
       # (optionally with mean smoothed regime occupancy appended).
       msvar_model <- msvar_train(session_x_proc, session_y,
                                  M = params$M, p = params$p,
-                                 control = params$control, seed = params$seed)
+                                 control = params$control, seed = params$seed,
+                                 normalization = params$normalization)
       feats <- .msvar_feature(msvar_model, session_x_proc,
                               include_occupancy = params$include_occupancy)
       obj <- list(msvar = msvar_model, include_occupancy = params$include_occupancy)
@@ -800,6 +879,11 @@ featEx4Train <- function(x, y, feature,
 
     obj <- .finalize_obj(obj, feature, feats, preproc_obj, params)
     obj$simam <- simam_spec
+    obj$schema <- schema
+    obj$epsilon <- epsilon
+    if (!is.matrix(feats) || nrow(feats) != length(session_x) || any(!is.finite(feats))) {
+      stop("Feature extraction must return one finite row per training trial.")
+    }
     result[[i]] <- list(features = feats, object = obj)
   }
 
@@ -814,8 +898,11 @@ featEx4Train <- function(x, y, feature,
 #'
 #' @param x Trial list or single trial matrix.
 #' @param object Train-time object returned by `featEx4Train`.
-#' @param feature Feature mode, must match training branch.
-#' @param epsilon Numerical floor used in SPD operations.
+#' @param feature Inferred from the fitted object if omitted. If supplied,
+#'   must match the training method. Legacy objects without metadata need
+#'   an explicit method. For unprocessed log variance, `object = NULL` is valid.
+#' @param epsilon If omitted, uses the training value. An explicit value must
+#'   match the saved relative eigenvalue floor.
 #' @param skip_validation When `TRUE`, bypasses test-time finiteness/contract
 #'   checks for use inside hot CV loops. Do not set on untrusted data.
 #' @return Feature matrix with one row per test trial.
@@ -826,17 +913,34 @@ featEx4Train <- function(x, y, feature,
 #' fit <- featEx4Train(x, y, "logvar", list())
 #' featEx4Test(x, fit$object, "logvar")
 #' @export
-featEx4Test <- function(x, object,
-                        feature = c("logvar", "logvar_pca",
-                                    "CSP", "FBCSP", "FBCSSP",
-                                    "TS", "ACM_TS", "Riemannian", "ATM",
-                                    "bandpower", "Hjorth", "MVAR", "MSVAR"),
-                        epsilon = 1e-6, skip_validation = FALSE) {
-
+featEx4Test <- function(x, object, feature = NULL, epsilon = NULL,
+                        skip_validation = FALSE) {
   .assert_runtime_dependencies()
   if (!is.list(x)) x <- list(x)
-  feature <- match.arg(feature)
+  fitted <- if (is.list(object)) object$metadata$feature else NULL
+  if (is.null(feature)) {
+    if (!is.null(object) && is.null(fitted)) {
+      stop("Specify `feature` for legacy objects without training metadata.")
+    }
+    feature <- if (is.null(fitted)) "logvar" else fitted
+  }
+  feature <- match.arg(feature, c("logvar", "logvar_pca", "CSP", "FBCSP", "FBCSSP",
+                                  "TS", "ACM_TS", "Riemannian", "ATM",
+                                  "bandpower", "Hjorth", "MVAR", "MSVAR"))
+  if (!is.null(fitted) && !identical(feature, fitted)) {
+    stop(sprintf("Test feature '%s' does not match training method '%s'.", feature, fitted))
+  }
+  if (is.list(object) && is.null(object$schema) && !is.null(object$varsel)) {
+    stop("Legacy manifold filters use different tangent coordinates. Refit the model.")
+  }
+  saved_eps <- if (is.list(object)) object$epsilon else NULL
+  if (is.null(epsilon)) epsilon <- if (is.null(saved_eps)) 1e-6 else saved_eps
+  .check_spd_epsilon(epsilon)
+  if (!is.null(saved_eps) && epsilon != saved_eps) {
+    stop("`epsilon` must match the training value.")
+  }
   if (!isTRUE(skip_validation)) .validate_test_contract(x, object, feature)
+  if (is.list(object)) .check_channels(x, object$schema)
 
   simam_spec <- if (is.list(object)) object$simam else NULL
   x_att <- .apply_simam(x, simam_spec)
@@ -871,44 +975,21 @@ featEx4Test <- function(x, object,
                                 object$frequency_bands, object$order,
                                 object$channels, object$mode)
 
-  } else if (feature == "TS") {
-    cov_fun <- .resolve_cov_fun(if (is.null(object$cov_type)) "oas" else object$cov_type)
-    cov_ls <- lapply(x_proc, function(tr) cov_fun(as.matrix(tr)))
-    # Reuse training tangent reference to preserve coordinate system.
-    tg <- map_2_tangent_space(cov_ls, epsilon = epsilon, P_omega = object$tangent_ref)
-    feats <- t(tg$S)
-
-  } else if (feature == "ACM_TS") {
-    cov_ls <- compute_ACM(x_proc, object$order, object$delay, object$shrinkage)
-    if (!is.null(object$varsel)) {
-      # Apply the same manifold filter learned during training.
-      cov_ls <- lapply(
-        cov_ls, geodesic_filtering,
-        P_omega = object$varsel$P_omega,
-        W_tilde = object$varsel$W_tilde,
-        epsilon = epsilon
-      )
+  } else if (feature %in% c("TS", "ACM_TS", "Riemannian")) {
+    if (feature == "ACM_TS") {
+      cov_ls <- compute_ACM(x_proc, object$order, object$delay, object$shrinkage)
+    } else {
+      cov_type <- if (is.null(object$cov_type)) "oas" else object$cov_type
+      cov_ls <- lapply(x_proc, .resolve_cov_fun(cov_type))
     }
-    tg <- map_2_tangent_space(cov_ls, epsilon = epsilon, P_omega = object$tangent_ref)
-    feats <- t(tg$S)
-
-  } else if (feature == "Riemannian") {
-    cov_type_riem <- if (is.null(object$cov_type)) "oas" else tolower(object$cov_type)
-    cov_fun <- .resolve_cov_fun(cov_type_riem)
-    mask <- object$mask
-    cov_ls <- lapply(x_proc, function(tr) cov_fun(as.matrix(tr)))
-    jitter_sd <- if (is.null(object$jitter_sd)) 0 else object$jitter_sd
-    if (!is.null(object$varsel)) {
-      cov_ls <- lapply(
-        cov_ls, geodesic_filtering,
-        P_omega = object$varsel$P_omega,
-        W_tilde = object$varsel$W_tilde,
-        epsilon = epsilon
-      )
+    cov_ls <- .filter_covariances(cov_ls, object$varsel, epsilon)
+    if (feature == "Riemannian") {
+      feats <- .riemannian_features(cov_ls, object, epsilon)
+    } else {
+      if (is.null(object$tangent_ref)) stop("The training tangent reference is missing.")
+      tg <- map_2_tangent_space(cov_ls, epsilon = epsilon, P_omega = object$tangent_ref)
+      feats <- t(tg$S)
     }
-    flat <- .extract_upper_tri_features(cov_ls, mask = mask)
-    # Keep deterministic tie-breaking behavior aligned with training.
-    feats <- .add_deterministic_jitter(flat$features, jitter_sd = jitter_sd)
 
   } else if (feature == "ATM") {
     feats <- atmTest(x = x_proc, object = object)
@@ -934,6 +1015,9 @@ featEx4Test <- function(x, object,
                             include_occupancy = isTRUE(object$include_occupancy))
   }
 
+  if (!is.matrix(feats) || nrow(feats) != length(x) || any(!is.finite(feats))) {
+    stop("Feature extraction must return one finite row per test trial.")
+  }
   if (is.list(object) && is.list(object$metadata) && !is.null(object$metadata$n_features)) {
     if (ncol(feats) != object$metadata$n_features) {
       stop("Test feature dimension does not match training metadata.")

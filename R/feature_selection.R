@@ -57,10 +57,16 @@ mibif <- function(data_list, labels, k = 0.3, method = 'combine', num_random = N
   # Pure max-relevance selection: each feature's mutual information with the
   # class is independent of which others are picked, so compute it once and take
   # the top-k by rank instead of rescoring every feature on every iteration
-  # (O(p) MI evaluations instead of O(k*p)). The discretized class is shared.
-  disc_class <- infotheo::discretize(class_vector)
+  # (O(p) MI evaluations instead of O(k*p)). Class labels are already
+  # categorical. Binning their numerical codes can merge distinct classes.
+  if (anyNA(class_vector) || length(unique(class_vector)) < 2L) {
+    stop("MIBIF requires at least two classes and no missing labels.")
+  }
+  disc_class <- match(class_vector, unique(class_vector))
+  nbins <- max(2L, floor(nrow(combined_data)^(1 / 3)))
   mi_values <- vapply(seq_len(ncol(combined_data)), function(i) {
-    infotheo::mutinformation(infotheo::discretize(combined_data[, i]), disc_class)
+    values <- infotheo::discretize(combined_data[, i], nbins = nbins)
+    infotheo::mutinformation(values, disc_class)
   }, numeric(1))
   selected_indices <- order(mi_values, decreasing = TRUE)[seq_len(k)]
   S <- combined_data[, selected_indices, drop = FALSE]
@@ -69,13 +75,27 @@ mibif <- function(data_list, labels, k = 0.3, method = 'combine', num_random = N
               selected_indices = selected_indices))
 }
 
+# Store the original input statistics on the fitted model so predict.prcomp
+# can replay exactly the transformation used for feature selection.
+.fit_selection_pca <- function(data, center = TRUE, scale = TRUE) {
+  scalev <- FALSE
+  if (isTRUE(scale)) {
+    scalev <- apply(data, 2, stats::sd)
+    scalev[!is.finite(scalev) | scalev <= 0] <- 1
+  }
+  prcomp(data, center = center, scale. = scalev)
+}
+
 #' Select principal components by explained-variance rank.
 #'
 #' @param data_list List of feature matrices.
 #' @param k Fraction of components to retain.
 #' @param method `combine` or `random`.
 #' @param num_random Number of sessions sampled when `method = 'random'`.
-#' @return List containing reduced features, selected indices, and loadings.
+#' @return List containing reduced features, selected indices, loadings,
+#'   channel contributions, and a fitted `pca_result`. Use
+#'   `predict(fit$pca_result, newdata)[, fit$selected_indices, drop = FALSE]`
+#'   to project new feature rows.
 #' @export
 pca <- function(data_list, k = 0.9, method = 'combine', num_random = NULL) {
   method <- match.arg(method, c("combine", "random"))
@@ -99,11 +119,7 @@ pca <- function(data_list, k = 0.9, method = 'combine', num_random = NULL) {
     data_list <- data_list[selected_indices]
   }
   combined_data <- do.call(rbind, data_list)
-  # Floor zero-variance columns so prcomp(scale. = TRUE) does not error on a
-  # constant/dead feature (common with sparse ATM / connectivity features).
-  scalev <- apply(combined_data, 2, stats::sd)
-  scalev[!is.finite(scalev) | scalev <= 0] <- 1
-  pca_result <- prcomp(combined_data, center = TRUE, scale. = scalev)
+  pca_result <- .fit_selection_pca(combined_data)
   num_components <- min(ncol(pca_result$x), max(1L, ceiling(ncol(pca_result$x) * k)))
   variances <- pca_result$sdev^2
   sorted_indices <- order(variances, decreasing = TRUE)
@@ -115,7 +131,8 @@ pca <- function(data_list, k = 0.9, method = 'combine', num_random = NULL) {
   return(list(selected_features = as.data.frame(selected_features),
               selected_indices = selected_indices,
               principal_components = principal_components,
-              channel_contribution = channel_contribution))
+              channel_contribution = channel_contribution,
+              pca_result = pca_result))
 }
 
 #' Rank PCA components with Fisher score and keep top subset.
@@ -188,17 +205,10 @@ fisher <- function(data_list, labels, k = 0.9, method = 'combine',
   } else {
     stop("`labels` must be either session-level (length(data_list)) or sample-level (sum(nrow(data_list))).")
   }
-  # Standardize with a floored scale so a constant/zero-variance column does not
-  # crash (base scale() divides by a zero sd and yields NaN).
-  data_standardized <- if (isTRUE(center)) sweep(data, 2, colMeans(data), "-") else data
-  if (isTRUE(scale)) {
-    scv <- apply(data_standardized, 2, stats::sd)
-    scv[!is.finite(scv) | scv <= 0] <- 1
-    data_standardized <- sweep(data_standardized, 2, scv, "/")
-  }
-  pca_result <- prcomp(data_standardized)
+  pca_result <- .fit_selection_pca(data, center = center, scale = scale)
   num_components <- min(ncol(pca_result$x), max(1L, ceiling(ncol(pca_result$x) * k)))
-  variance_explained <- pca_result$sdev^2 / sum(pca_result$sdev^2)
+  variances <- pca_result$sdev^2
+  variance_explained <- if (sum(variances) > 0) variances / sum(variances) else variances
   cumulative_variance <- cumsum(variance_explained)
   pca_data <- pca_result$x
   compute_fisher_score <- function(data, labels) {

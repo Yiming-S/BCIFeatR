@@ -1,9 +1,86 @@
-suppressMessages({library(gsignal); library(R.matlab); library(edfReader)})
-suppressMessages(devtools::load_all("/Users/yiming/Documents/GitHub/BCIFeatR", quiet = TRUE))
-source("/Users/yiming/Documents/GitHub/Data-Analytics-Lab-Prof.Degras/SSMs_BCI/code/bci_clf/eegDataLoaders.R")
-OUT <- "/private/tmp/claude-501/-Users-yiming-Agent-PhD-working/84c1c68b-ba94-4560-816a-ea07efe156e5/scratchpad"
-ZHOU <- "/Volumes/Yiming SSD Drive/EEG_MotorImagery/MNE-zhou-2016"
-BNCI <- "/Volumes/Yiming SSD Drive/EEG_MotorImagery/BNCI2014_004/MNE-bnci-data/database/data-sets/004-2014"
+# Run with Rscript benchmarks/realdata_bench.R after exporting EEG_LOADER
+# (R file), ZHOU_DIR, BNCI_DIR and BCI_OUT (directory for new results).
+# Sourcing this script only defines helpers shared by realdata_within.R.
+benchmark_setup <- function(script, prefix) {
+  root <- dirname(dirname(normalizePath(script, mustWork = TRUE)))
+  paths <- Sys.getenv(c("EEG_LOADER", "ZHOU_DIR", "BNCI_DIR", "BCI_OUT"))
+  if (any(!nzchar(paths))) {
+    stop("Set the following environment variables: ",
+         paste(names(paths)[!nzchar(paths)], collapse = ", "))
+  }
+  loader <- paths[["EEG_LOADER"]]
+  if (!file.exists(loader) || dir.exists(loader)) stop("Invalid EEG_LOADER file: ", loader)
+  for (key in c("ZHOU_DIR", "BNCI_DIR")) {
+    if (!dir.exists(paths[[key]])) stop("Invalid ", key, " directory: ", paths[[key]])
+  }
+  out <- paths[["BCI_OUT"]]
+  if (!dir.exists(out) && !dir.create(out, recursive = TRUE)) stop("Cannot create BCI_OUT: ", out)
+  if (normalizePath(out) == normalizePath(file.path(root, "benchmarks"))) {
+    stop("BCI_OUT must differ from the directory of the historical CSV files.")
+  }
+  files <- file.path(out, paste0(prefix, c("_zhou.csv", "_bnci.csv", "_results.rds")))
+  if (any(file.exists(files))) stop("Refusing to overwrite ", paste(files[file.exists(files)], collapse = ", "))
+
+  suppressPackageStartupMessages({
+    library(gsignal)
+    library(R.matlab)
+    library(edfReader)
+  })
+  pkgload::load_all(root, quiet = TRUE, export_all = FALSE, attach_testthat = FALSE)
+  loaders <- new.env(parent = globalenv())
+  sys.source(loader, envir = loaders)
+  for (f in c("load_eeg_zhou2016", "load_eeg_bnci004")) {
+    if (!exists(f, envir = loaders, mode = "function", inherits = FALSE)) stop("EEG_LOADER lacks ", f)
+  }
+  list(loaders = loaders, zhou = paths[["ZHOU_DIR"]], bnci = paths[["BNCI_DIR"]], files = files)
+}
+
+with_context <- function(context, expr) {
+  tryCatch(expr, error = function(e) stop(context, ": ", conditionMessage(e), call. = FALSE))
+}
+
+valid_labels <- function(x) {
+  is.atomic(x) && is.null(dim(x)) && !anyNA(x) && !anyNA(as.character(x)) &&
+    (!is.numeric(x) || all(is.finite(x))) && all(nzchar(trimws(as.character(x))))
+}
+
+# Load each session separately. A pooled loader can silently omit one session.
+load_sessions <- function(config, dataset, subject) {
+  zhou <- dataset == "Zhou"
+  sessions <- lapply(if (zhou) 1:3 else 1:5, function(k) {
+    with_context(paste(dataset, subject, "session", k), {
+      x <- if (zhou) {
+        config$loaders$load_eeg_zhou2016(subject = as.character(subject), sess_index = k,
+                                        data_dir = config$zhou, nclass = 2L, verbose = FALSE)
+      } else {
+        config$loaders$load_eeg_bnci004(subject = subject, sess_index = k,
+                                       data_dir = config$bnci, nclass = 2L)
+      }
+      if (!is.list(x$x) || !length(x$x)) stop("Missing or empty session.")
+      if (length(x$y) != length(x$x) || !valid_labels(x$y) || length(unique(x$y)) != 2L) {
+        stop("Expected one label per trial and both classes.")
+      }
+      if (!is.numeric(x$fs) || length(x$fs) != 1L || !is.finite(x$fs) || x$fs <= 0) {
+        stop("Invalid sampling rate.")
+      }
+      x
+    })
+  })
+  ref <- sessions[[1L]]
+  for (k in seq_along(sessions)) {
+    x <- sessions[[k]]
+    if (x$fs != ref$fs || !identical(x$ch_names, ref$ch_names) ||
+        !setequal(as.character(x$y), as.character(ref$y))) {
+      stop(dataset, " ", subject, " session ", k, " has inconsistent channels, sampling rate or labels.")
+    }
+  }
+  sessions
+}
+
+pool_sessions <- function(sessions) {
+  list(x = do.call(c, lapply(sessions, "[[", "x")),
+       y = unlist(lapply(sessions, "[[", "y")), fs = sessions[[1L]]$fs)
+}
 
 ## ---- neutral downstream classifier: shrinkage LDA (reuses LW_covariance) ----
 lda_fit <- function(X, y) {
@@ -23,8 +100,13 @@ lda_predict <- function(m, X) {
   factor(m$classes[max.col(score, ties.method = "first")], levels = m$classes)
 }
 bal_acc <- function(truth, pred) {
-  truth <- factor(truth); pred <- factor(pred, levels = levels(truth))
-  mean(vapply(levels(truth), function(c) { i <- truth == c; if (!any(i)) NA_real_ else mean(pred[i] == c) }, numeric(1)), na.rm = TRUE)
+  if (!length(truth) || length(pred) != length(truth)) stop("Expected one prediction per trial.")
+  if (!valid_labels(truth) || !valid_labels(pred)) stop("Invalid or missing label or prediction.")
+  truth <- factor(truth)
+  if (nlevels(truth) != 2L) stop("Expected both test classes.")
+  pred <- factor(pred, levels = levels(truth))
+  if (anyNA(pred)) stop("Unknown predicted class.")
+  mean(tapply(pred == truth, truth, mean))
 }
 
 ## ---- methods ----
@@ -43,78 +125,92 @@ feat_methods <- function(nch, fs) {
   )
 }
 
-evaluate_fold <- function(tr, te) {
-  tr$y <- factor(tr$y); te$y <- factor(te$y, levels = levels(tr$y))
-  nch <- ncol(tr$x[[1]]); fs <- tr$fs
-  methods <- feat_methods(nch, fs)
-  acc <- setNames(rep(NA_real_, length(methods) + 2L), c(names(methods), "MDM", "CSP_MSVAR"))
-  tm  <- acc
+evaluate_fold <- function(tr, te, include_msvar = TRUE) {
+  tr$y <- factor(tr$y)
+  te$y <- factor(te$y, levels = levels(tr$y))
+  if (anyNA(tr$y) || anyNA(te$y) || nlevels(tr$y) != 2L || any(table(te$y) == 0L)) {
+    stop("Both splits must contain the same two classes without missing labels.")
+  }
+  methods <- feat_methods(ncol(tr$x[[1L]]), tr$fs)
+  # Only the nine feature + LDA pipelines are included in elapsed times.
+  tm <- acc <- setNames(numeric(length(methods)), names(methods))
   for (nm in names(methods)) {
-    g <- tryCatch({
-      t0 <- Sys.time()
+    t0 <- proc.time()[["elapsed"]]
+    acc[nm] <- with_context(nm, {
       fit <- featEx4Train(tr$x, tr$y, methods[[nm]]$f, methods[[nm]]$p)
       Xte <- featEx4Test(te$x, fit$object, methods[[nm]]$f)
-      a <- bal_acc(te$y, lda_predict(lda_fit(fit$features, tr$y), Xte))
-      list(a = a, t = as.numeric(Sys.time() - t0, units = "secs"))
-    }, error = function(e) list(a = NA_real_, t = NA_real_))
-    acc[nm] <- g$a; tm[nm] <- g$t
+      if (!all(is.finite(fit$features)) || !all(is.finite(Xte))) stop("Non-finite features.")
+      bal_acc(te$y, lda_predict(lda_fit(fit$features, tr$y), Xte))
+    })
+    tm[nm] <- proc.time()[["elapsed"]] - t0
   }
-  acc["MDM"] <- tryCatch(bal_acc(te$y, mdm_predict(mdm_train(tr$x, tr$y, cov_type = "oas", metric = "logeuclid"), te$x)),
-                         error = function(e) NA_real_)
-  acc["CSP_MSVAR"] <- tryCatch({
-    cf <- featEx4Train(tr$x, tr$y, "CSP", list(ncomps = min(4L, ncol(tr$x[[1]]))))
-    W <- cf$object$filter
-    ptr <- lapply(tr$x, function(M) M %*% W); pte <- lapply(te$x, function(M) M %*% W)
-    mm <- msvar_train(ptr, tr$y, M = 2L, p = 1L, seed = 1L,
-                      control = list(maxit = 8L, tol = 1e-4, init = "conditional", nseg = 20L))
-    bal_acc(te$y, predict(mm, pte))
-  }, error = function(e) NA_real_)
+  acc["MDM"] <- with_context("MDM", {
+    model <- mdm_train(tr$x, tr$y, cov_type = "oas", metric = "logeuclid")
+    pred <- mdm_predict(model, te$x)
+    if (!all(is.finite(attr(pred, "distances")))) stop("Non-finite distance.")
+    bal_acc(te$y, pred)
+  })
+  if (include_msvar) acc["CSP_MSVAR"] <- with_context("CSP_MSVAR", {
+    model <- csp_msvar_train(tr$x, tr$y, M = 2L, p = 1L, seed = 1L,
+                             control = list(maxit = 8L, tol = 1e-4, init = "conditional", nseg = 20L))
+    scores <- predict(model, te$x, type = "loglik")
+    if (!all(is.finite(scores))) stop("Non-finite log likelihood.")
+    bal_acc(te$y, colnames(scores)[max.col(scores, ties.method = "first")])
+  })
   list(acc = acc, tm = tm)
 }
 
-cat("=== Loading + evaluating zhou2016 (leave-one-session-out, binary L/R) ===\n")
-zhou_rows <- list(); zhou_tm <- list()
-for (sj in 1:4) {
-  sess <- lapply(1:3, function(k) tryCatch(load_eeg_zhou2016(subject = as.character(sj), sess_index = k, data_dir = ZHOU, nclass = 2L, verbose = FALSE), error = function(e) NULL))
-  sess <- Filter(Negate(is.null), sess)
-  if (length(sess) < 2L) { cat("  sub", sj, "insufficient sessions\n"); next }
-  for (ho in seq_along(sess)) {
-    te <- sess[[ho]]; trs <- sess[-ho]
-    tr <- list(x = do.call(c, lapply(trs, `[[`, "x")), y = unlist(lapply(trs, `[[`, "y")), fs = trs[[1]]$fs)
-    r <- evaluate_fold(tr, te)
-    zhou_rows[[length(zhou_rows) + 1L]] <- data.frame(subject = paste0("sub", sj), fold = ho, t(r$acc))
-    zhou_tm[[length(zhou_tm) + 1L]] <- r$tm
-    cat(sprintf("  sub%d fold%d done (n_tr=%d n_te=%d)\n", sj, ho, length(tr$x), length(te$x)))
-  }
-}
-zhou <- do.call(rbind, zhou_rows)
-write.csv(zhou, file.path(OUT, "real_zhou.csv"), row.names = FALSE)
-
-cat("=== Loading + evaluating BNCI2014_004 (train T, test E, binary L/R) ===\n")
-bnci_rows <- list(); bnci_tm <- list()
-for (sj in sprintf("B%02d", 1:9)) {
-  tr <- tryCatch(load_eeg_bnci004(subject = sj, sess_index = 1:3, data_dir = BNCI, nclass = 2L), error = function(e) NULL)
-  te <- tryCatch(load_eeg_bnci004(subject = sj, sess_index = 4:5, data_dir = BNCI, nclass = 2L), error = function(e) NULL)
-  if (is.null(tr) || is.null(te)) { cat("  ", sj, "load failed\n"); next }
-  r <- evaluate_fold(tr, te)
-  bnci_rows[[length(bnci_rows) + 1L]] <- data.frame(subject = sj, fold = 1L, t(r$acc))
-  bnci_tm[[length(bnci_tm) + 1L]] <- r$tm
-  cat(sprintf("  %s done (n_tr=%d n_te=%d)\n", sj, length(tr$x), length(te$x)))
-}
-bnci <- do.call(rbind, bnci_rows)
-write.csv(bnci, file.path(OUT, "real_bnci.csv"), row.names = FALSE)
-
 summ <- function(df) {
-  cols <- setdiff(names(df), c("subject", "fold"))
-  per_subj <- aggregate(df[cols], list(subject = df$subject), mean, na.rm = TRUE)
-  data.frame(method = cols,
-             mean = round(sapply(cols, function(c) mean(per_subj[[c]], na.rm = TRUE)), 3),
-             sd   = round(sapply(cols, function(c) sd(per_subj[[c]], na.rm = TRUE)), 3))
+  cols <- setdiff(names(df), c("subject", "fold", "session"))
+  if (anyNA(df$subject) || !all(is.finite(as.matrix(df[cols])))) stop("Incomplete results.")
+  per_subj <- aggregate(df[cols], list(subject = df$subject), mean)
+  tab <- data.frame(method = cols, mean = round(colMeans(per_subj[cols]), 3),
+                    sd = round(vapply(per_subj[cols], sd, numeric(1)), 3))
+  print(tab[order(-tab$mean), ], row.names = FALSE)
 }
-cat("\n===== ZHOU2016 summary (mean +/- sd balanced acc across 4 subjects) =====\n")
-zs <- summ(zhou); print(zs[order(-zs$mean), ], row.names = FALSE)
-cat("\n===== BNCI2014_004 summary (mean +/- sd across 9 subjects) =====\n")
-bs <- summ(bnci); print(bs[order(-bs$mean), ], row.names = FALSE)
-cat("\nmean fold time (s) zhou:", round(mean(sapply(zhou_tm, sum), na.rm=TRUE),1), " bnci:", round(mean(sapply(bnci_tm, sum), na.rm=TRUE),1), "\n")
-saveRDS(list(zhou=zhou, bnci=bnci, zhou_tm=zhou_tm, bnci_tm=bnci_tm), file.path(OUT, "real_results.rds"))
-cat("DONE\n")
+
+save_benchmark <- function(results, files) {
+  # Wait for both datasets to complete before writing either CSV.
+  if (any(file.exists(files))) stop("BCI_OUT already contains benchmark results.")
+  write.csv(results$zhou, files[1L], row.names = FALSE)
+  write.csv(results$bnci, files[2L], row.names = FALSE)
+  saveRDS(results, files[3L])
+}
+
+run_cross <- function(config) {
+  zhou_rows <- zhou_tm <- bnci_rows <- bnci_tm <- list()
+  for (sj in 1:4) {
+    sess <- load_sessions(config, "Zhou", sj)
+    for (ho in 1:3) {
+      context <- paste("Zhou", sj, "held-out session", ho)
+      r <- with_context(context, evaluate_fold(pool_sessions(sess[-ho]), sess[[ho]]))
+      i <- length(zhou_rows) + 1L
+      zhou_rows[[i]] <- data.frame(subject = paste0("sub", sj), fold = ho, t(r$acc))
+      zhou_tm[[i]] <- r$tm
+      message(context, " complete")
+    }
+  }
+  for (sj in sprintf("B%02d", 1:9)) {
+    sess <- load_sessions(config, "BNCI", sj)
+    r <- with_context(paste("BNCI", sj), evaluate_fold(pool_sessions(sess[1:3]), pool_sessions(sess[4:5])))
+    i <- length(bnci_rows) + 1L
+    bnci_rows[[i]] <- data.frame(subject = sj, fold = 1L, t(r$acc))
+    bnci_tm[[i]] <- r$tm
+    message("BNCI ", sj, " complete")
+  }
+  zhou <- do.call(rbind, zhou_rows)
+  bnci <- do.call(rbind, bnci_rows)
+  message("Zhou2016 leave-one-session-out")
+  summ(zhou)
+  message("BNCI2014-004 train T / test E")
+  summ(bnci)
+  cat("Mean fold time in seconds for nine feature + LDA methods, Zhou",
+      mean(vapply(zhou_tm, sum, numeric(1))), "BNCI", mean(vapply(bnci_tm, sum, numeric(1))), "\n")
+  save_benchmark(list(zhou = zhou, bnci = bnci, zhou_tm = zhou_tm, bnci_tm = bnci_tm), config$files)
+}
+
+if (sys.nframe() == 0L) {
+  script <- sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE))
+  config <- benchmark_setup(script, "real")
+  run_cross(config)
+}

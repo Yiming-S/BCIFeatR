@@ -1,6 +1,6 @@
 Package: BCIFeatR
 Title: Feature Extraction Toolkit for Brain-Computer Interfaces
-Version: 0.3.4
+Version: 0.3.7
 Authors@R:
     person("Yiming", "Shen", role = c("aut", "cre"),
            email = "yiming.shen001@umb.edu")
@@ -45,6 +45,7 @@ Collate:
     'bandpower.R'
     'classifiers.R'
     'compute_ATM.R'
+    'csp_msvar.R'
     'feature_selection.R'
     'hjorth.R'
     'mcca.R'

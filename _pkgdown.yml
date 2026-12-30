@@ -2,21 +2,54 @@ url: https://yiming-s.github.io/BCIFeatR/
 
 template:
   bootstrap: 5
-  bootswatch: flatly
-  bslib:
-    primary: "#197b75"
+
+authors:
+  Yiming Shen:
+    href: https://yimings.com.cn/
 
 navbar:
   structure:
-    left: [intro, reference, articles, news]
+    left: [guide, reference, news, versions]
     right: [search, github]
+  components:
+    guide:
+      text: Method selection
+      href: ALGORITHM_SELECTION_GUIDE.html
 
 home:
-  title: BCIFeatR
-  description: Feature extraction toolkit for EEG-based brain-computer interfaces in R.
+  title: EEG feature extraction in R
+  description: Fit EEG feature extractors on training trials, then apply the fitted transforms to held-out trials for brain-computer interface research.
 
 articles:
 - title: Motor-imagery decoding
   navbar: ~
   contents:
   - mi-decoding
+
+reference:
+- title: Training and testing
+  contents: [featEx4Train, featEx4Test]
+- title: Spatial and temporal filters
+  contents: [multiclass_csp, prepare_csp_filters, apply_csp_filters, FBCSP, FBCSSP, build_bandpass_bank, freqBank, freqBandSelect, splitTimeRange]
+- title: Signal features
+  contents: [extract_bandpower, hjorth_parameters, extract_logvar_features, log_var, logvar_transform, simAM]
+- title: Covariance and Riemannian geometry
+  contents: [oas_covariance, LW_covariance, compute_ACM, riemannian_mean, riemannian_distance, log_map, exp_map, map_2_tangent_space, geodesic_filtering, fgda_filters, riem_var_select]
+- title: Autoregression and switching models
+  contents:
+  - fit_var
+  - extract_mvar
+  - msvar_train
+  - predict.msvar
+  - msvar_predict
+  - matches("csp_msvar")
+- title: Classification and feature selection
+  contents: [mdm_train, predict.mdm, mdm_predict, multiclass_EL, fisher, fisher_lda, pca, variable_selection, mibif]
+- title: Multi-view fusion
+  contents: [mcca_train, mcca_transform]
+- title: Avalanche transition matrices
+  contents:
+  - starts_with("atm")
+- title: internal
+  contents:
+  - matches("^[.]")

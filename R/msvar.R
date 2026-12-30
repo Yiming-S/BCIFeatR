@@ -1,44 +1,56 @@
 # Module: Markov-Switching VAR (MSVAR) generative classifier and feature.
 # Scope: Trains one MSVAR per class and scores trials by per-class whole-trial
 # log-likelihood (argmax = prediction), mirroring the original CSP -> MSVAR
-# pipeline. Per-trial center+scale at scoring matches the per-trial
-# normalization used during training (fit_msvar_multi center/scale defaults).
+# pipeline. Scoring reuses the training normalization convention.
 #
 # Method reference: D. Degras, C.-M. Ting, H. Ombao (2022). "Markov-switching
 # state-space models with applications to neuroimaging." CSDA.
 
-# Per-trial center + RMS-scale, matching fit_msvar_multi's internal step so
-# fixed-theta likelihoods are computed on the same scale as training.
-.msvar_scale_trial <- function(M) {
+# Initialization, shared fitting and prediction use the same coordinates.
+.msvar_scale_trial <- function(M, center = TRUE, scale = TRUE) {
   M <- as.matrix(M)
-  M <- sweep(M, 2, colMeans(M), "-")
+  if (center) M <- sweep(M, 2, colMeans(M), "-")
   rms <- sqrt(colMeans(M^2))
-  rms[!is.finite(rms) | rms <= 0] <- 1
+  if (any(!is.finite(rms))) stop("MSVAR requires finite channel scales.")
+  if (!any(rms > 0)) stop("MSVAR requires at least one nonconstant channel per trial.")
+  if (!scale) return(M)
+  rms[rms == 0] <- 1
   sweep(M, 2, rms, "/")
 }
 
-# Score trials under each class model. Scoring fixes theta and runs a single
-# E-step (maxit = 1), so it is deterministic and returns the trial's
-# log-likelihood (and, optionally, mean smoothed regime occupancy) per class.
+.msvar_validate <- function(x, p) {
+  .validate_trial_list(x)
+  if (any(vapply(x, nrow, integer(1)) < p + 2L)) {
+    stop("MSVAR requires at least p + 2 samples per trial.")
+  }
+}
+
+# A fixed-parameter E-step returns likelihoods and smoothed regime occupancy.
+# Refitting and Viterbi decoding do not contribute to either score.
 .msvar_score <- function(model, x, want_occupancy = FALSE) {
   if (!is.list(x)) x <- list(x)
+  .msvar_validate(x, model$p)
+  .check_channels(x, model$schema)
   K <- length(model$classes)
   N <- length(x)
   Mreg <- model$M
   LL <- matrix(NA_real_, N, K)
   occ <- if (want_occupancy) matrix(NA_real_, N, K * Mreg) else NULL
-  base_con <- list(maxit = 1L, tol = model$control$tol, verbose = FALSE,
-                   init = model$control$init)
+  init <- match.arg(model$control$init, c("mvn", "conditional"))
   for (i in seq_len(N)) {
-    Mi <- .msvar_scale_trial(x[[i]])
+    Mi <- x[[i]]
+    if (!is.null(model$active_channels)) {
+      Mi <- Mi[, model$active_channels, drop = FALSE]
+    }
+    Mi <- .msvar_scale_trial(Mi, scale = is.null(model$training_rms))
+    if (!is.null(model$training_rms)) Mi <- sweep(Mi, 2L, model$training_rms, "/")
     for (k in seq_len(K)) {
-      th <- model$models[[k]]
-      con <- base_con
-      con$fixed <- th
-      fit <- fit_msvar(Mi, Mreg, model$p, theta = th, control = con)
+      fit <- skfs_var(Mi, Mreg, model$p, model$models[[k]], init, smooth = want_occupancy)
       LL[i, k] <- fit$LL
       if (want_occupancy) {
-        occ[i, ((k - 1) * Mreg + 1):(k * Mreg)] <- colMeans(fit$Ms)
+        start <- if (init == "conditional") model$p + 1L else 1L
+        occ[i, ((k - 1) * Mreg + 1):(k * Mreg)] <-
+          colMeans(fit$Ms[start:nrow(Mi), , drop = FALSE])
       }
     }
   }
@@ -63,22 +75,37 @@
 #'
 #' Fits one MSVAR (M regimes, order p) per class from that class's trials. A new
 #' trial is later assigned (by [msvar_predict()]) to the class whose model gives
-#' the highest whole-trial log-likelihood. This reproduces the original
-#' CSP -> MSVAR motor-imagery pipeline, with spatial filtering left to the
-#' feature dispatcher (e.g. fit CSP/FBCSP first, then pass the projected trials).
+#' the highest whole-trial log-likelihood. Each class fit compares two starts,
+#' pooled innovation power and aligned trial segments. Both are fitted by EM
+#' using the same iteration limit. Selection uses the class training likelihood.
+#' Use [csp_msvar_train()] to learn a CSP projection and retain relative
+#' component power by default. For already projected trials, use
+#' `normalization = "training"` to retain relative power.
 #'
-#' @param x List of trial matrices (`samples x channels`). For best results pass
-#'   low-dimensional, e.g. CSP-projected, trials.
+#' @param x List of trial matrices (`samples x channels`). Each trial needs
+#'   at least `p + 2` samples and one nonconstant channel. Each channel is
+#'   centered per trial before fitting and scoring. Channels
+#'   constant in every training trial are excluded from both steps.
 #' @param y Class labels aligned with `x`.
 #' @param M Number of regimes per class model.
 #' @param p VAR order.
 #' @param control MSVAR EM control list (`maxit`, `tol`, `init`, plus optional
-#'   `init_msvar` keys such as `nseg`). Defaults to a light fit; the original
-#'   pipeline used `maxit = 1`.
-#' @param seed Optional integer; when supplied, `set.seed(seed)` is called before
-#'   the RNG-based initialization/k-means so training is reproducible.
+#'   `init_msvar` keys such as `nseg`). The iteration limit applies to each start.
+#'   Set `tol = 0` to use the full budget. By default `segments = "deterministic"`
+#'   places windows of several lengths at evenly spaced positions within each
+#'   trial. Set `segments = "random"` for the previous random sampling.
+#' @param seed Optional integer used only with `control$segments = "random"`.
+#'   The default fit does not use or reset the random number generator.
+#' @param normalization `"trial"` (default) divides by each trial's per-channel RMS,
+#'   as in 0.3.5. This removes channel power differences between trials.
+#'   `"training"` uses one RMS per channel pooled over all training classes
+#'   and saved for prediction, retaining relative power across trials.
 #' @return An object of class `"msvar"`: a list with `classes`, per-class
-#'   `models` (each a theta list), and `M`/`p`/`control`.
+#'   `models` (each a theta list), `M`/`p`/`control`, the input channel
+#'   `schema`, retained `active_channels` (`NULL` for all channels), and
+#'   `diagnostics` giving training log-likelihoods, selected start, iteration
+#'   count and regime occupancies for each class. A start without enough
+#'   usable segments is marked as unavailable with a reason in `failures`.
 #' @references D. Degras, C.-M. Ting, H. Ombao (2022). Markov-switching
 #'   state-space models with applications to neuroimaging. CSDA.
 #' @seealso [msvar_predict()]
@@ -94,35 +121,71 @@
 #' @export
 msvar_train <- function(x, y, M = 2L, p = 1L,
                         control = list(maxit = 10L, tol = 1e-5, init = "conditional"),
-                        seed = NULL) {
+                        seed = NULL, normalization = c("trial", "training")) {
+  normalization <- match.arg(normalization)
   if (!is.list(x) || length(x) == 0L) stop("`x` must be a non-empty trial list.")
   if (length(y) != length(x)) stop("length(y) must equal the number of trials.")
   if (anyNA(y)) stop("`y` contains NA labels.")
-  M <- as.integer(M); p <- as.integer(p)
-  if (!is.finite(M) || M < 2L) {
+  if (!.is_positive_intish_scalar(M) || M < 2L) {
     stop("`M` (number of regimes) must be an integer >= 2 (M = 1 is not supported).")
   }
+  if (!.is_positive_intish_scalar(p)) stop("`p` must be a positive integer.")
+  M <- as.integer(M); p <- as.integer(p)
+  .msvar_validate(x, p)
+  schema <- .channel_schema(x)
+  if (!is.null(control) && !is.list(control)) stop("MSVAR control must be a list.")
   con <- modifyList(
-    list(maxit = 10L, tol = 1e-5, verbose = FALSE, init = "conditional"),
+    list(maxit = 10L, tol = 1e-5, verbose = FALSE, init = "conditional",
+         segments = "deterministic"),
     if (is.null(control)) list() else control
   )
-  if (!is.null(seed)) set.seed(as.integer(seed))
+  if (!.is_positive_intish_scalar(con$maxit)) stop("MSVAR maxit must be a positive integer.")
+  if (!is.numeric(con$tol) || length(con$tol) != 1L || !is.finite(con$tol) || con$tol < 0)
+    stop("MSVAR tol must be finite and non-negative.")
+  con$init <- match.arg(con$init, c("conditional", "mvn"))
+  con$segments <- match.arg(con$segments, c("deterministic", "random"))
+  if (!is.null(seed) && (!is.numeric(seed) || length(seed) != 1L ||
+      !is.finite(seed) || abs(seed) > .Machine$integer.max || seed != trunc(seed))) {
+    stop("MSVAR seed must be a single integer or NULL.")
+  }
 
   y <- factor(y)
   classes <- levels(y)
   if (length(classes) < 2L) stop("MSVAR requires at least two classes in `y`.")
-  # Per-class regime clustering (k-means with M centers) needs >= 2 trials/class.
+  # The group fitter requires at least two independent trials per class.
   counts <- table(y)
   if (any(counts < 2L)) {
     stop(sprintf("MSVAR needs at least 2 trials per class; class(es) %s have fewer.",
                  paste(names(counts)[counts < 2L], collapse = ", ")))
   }
-  models <- lapply(classes, function(cl) {
-    .train_msvar(x[which(y == cl)], M = M, p = p, control = con)$theta
+  x <- lapply(x, .msvar_scale_trial, scale = FALSE)
+  # Fit a common channel mask across all classes. An all-zero coordinate
+  # otherwise contributes an arbitrary covariance floor to every log-density.
+  active <- which(Reduce(`|`, lapply(x, function(z) colSums(z^2) > 0)))
+  if (length(active) < schema$n_channels) {
+    x <- lapply(x, function(z) z[, active, drop = FALSE])
+  } else {
+    active <- NULL
+  }
+  training_rms <- NULL
+  if (normalization == "training") {
+    energy <- Reduce(`+`, lapply(x, function(z) colSums(z^2)))
+    training_rms <- sqrt(energy / sum(vapply(x, nrow, integer(1))))
+    x <- lapply(x, function(z) sweep(z, 2L, training_rms, "/"))
+  } else {
+    x <- lapply(x, .msvar_scale_trial, center = FALSE)
+  }
+  fits <- lapply(classes, function(cl) {
+    if (con$segments == "random" && !is.null(seed)) set.seed(as.integer(seed))
+    .train_msvar(x[which(y == cl)], M = M, p = p, control = con)
   })
-  names(models) <- classes
+  names(fits) <- classes
+  models <- lapply(fits, "[[", "theta")
 
-  structure(list(classes = classes, models = models, M = M, p = p, control = con),
+  structure(list(classes = classes, models = models, M = M, p = p, control = con,
+                 diagnostics = lapply(fits, "[[", "diagnostics"),
+                 normalization = normalization, training_rms = training_rms,
+                 schema = schema, active_channels = active),
             class = "msvar")
 }
 

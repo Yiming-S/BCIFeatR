@@ -1,0 +1,71 @@
+# Choosing EEG features in BCIFeatR
+
+For left versus right motor imagery, use `bandpower` to locate power
+changes at individual electrodes. Try `CSP` to find combinations of
+electrodes that separate the classes. Compare `FBCSP` when those
+combinations could differ between bands.
+
+## Choose by the signal you want to measure
+
+Pass the feature name and settings to
+[`feat_ex_train()`](reference/featEx4Train.html) as `feature` and `params`.
+These examples use four channels sampled at 128 Hz.
+
+| Feature | When to use it | What to set |
+| --- | --- | --- |
+| `logvar` | Compare overall signal variance at each electrode. | Use `list()` for one log variance per channel. |
+| `logvar_pca` | Summarize correlated channels before measuring variance. | Set `ncomps = 2L` to keep two principal components. |
+| `bandpower` | Compare power by channel and frequency band. | Supply `fs` and `frequency_bands` as shown below. |
+| `Hjorth` | Describe activity, mobility and complexity without choosing bands. | Set `log_activity = TRUE` to log-transform activity. |
+| `CSP` | Find spatial filters that emphasize class differences in variance. | Try `ncomps = 2L` per class pair. |
+| `FBCSP` | Keep separate spatial features for each band. | Add `ncomps = 2L` to the band settings. |
+| `FBCSSP` | Combine the band projections through a second CSP fit. | Use the same band settings and `ncomps = 2L` for both stages. |
+| `TS` | Compare channel covariances in a tangent space shared across trials. | Use `cov_type = "oas"` for shrinkage. |
+| `ACM_TS` | Include associations between channels at different times. | Use `order = 2L` and `delay = 1L` to add a copy shifted by one sample. |
+| `Riemannian` | Compare covariance representations with `TS`. | Set `cov_type = "oas"` and check the version notes below. |
+| `ATM` | Track transitions between channels during bursts of activity. | Try `z = 2` for the threshold and `bin = 1L` for single-sample bins. |
+| `MVAR` | Estimate how past channel values predict the next sample within a trial. | Set `order = 2L` for two lags. |
+| `MSVAR` | Model switching dynamics and extract one log likelihood per class. | Try two regimes (`M = 2L`) and one lag (`p = 1L`). |
+
+## Fit on training trials and reuse the transform
+
+Supply a list of numeric matrices with samples in rows and channels in
+columns. Keep electrode order and units consistent. Use one training label
+per trial. The `ATM` extractor also accepts `y = NULL`.
+
+This example uses simulated trials. Set `fs` to your recording rate in Hz
+and keep each band strictly between zero and half that rate.
+
+```r
+library(BCIFeatR)
+set.seed(7)
+x <- replicate(16, matrix(rnorm(256 * 4), 256, 4), simplify = FALSE)
+y <- factor(rep(c("left", "right"), 6))
+bands <- list(c(8, 13), c(13, 30))
+params <- list(fs = 128, frequency_bands = bands)
+
+fit <- feat_ex_train(x[1:12], y, "bandpower", params)
+z <- feat_ex_test(x[13:16], fit$object, feature = "bandpower")
+dim(z)
+# [1] 4 8
+```
+
+Each of the four held-out trials yields eight features, one per channel
+and band. Train the classifier on `fit$features` and `y`, then predict
+from `z`.
+
+For cross-session evaluation, hold out a whole session before choosing
+bands or component counts. Tune those choices within the training sessions.
+Refit on the pooled training trials and use the held-out labels only for
+scoring. The [motor imagery tutorial](articles/mi-decoding.html) shows
+how to fit a classifier.
+
+## Check the package version
+
+In 0.3.4, specify `feature` in
+[`feat_ex_test()`](reference/featEx4Test.html). In 0.3.7, the fitted
+object also supplies the feature name. The default `Riemannian` features
+use covariance entries in 0.3.4 and a whitened log map relative to the
+training reference in 0.3.7. Default `MSVAR` initialization uses random
+segments in 0.3.4 and deterministic starting points in 0.3.7. Refit the
+extractor and classifier together when changing versions.

@@ -6,7 +6,10 @@
 #'
 #' @param x Feature matrix with shape `p x n`.
 #' @param label Binary label vector of length `n`.
-#' @return List with projection `direction` and normalized sample `score`.
+#' @return List with unit projection `direction` and standardized sample
+#'   `score` from projecting the original observations. When within-class
+#'   scatter is singular, a separating direction with zero within-class
+#'   variance takes precedence. Identical class means raise an error.
 #' @examples
 #' set.seed(1)
 #' X <- matrix(rnorm(6 * 40), 6, 40)        # features x samples
@@ -15,8 +18,12 @@
 #' length(fl$direction)
 #' @export
 fisher_lda <- function(x, label) {
-  n <- ncol(x); p <- nrow(x)
-  stopifnot(length(label) == n)
+  if (!is.matrix(x) || !is.numeric(x) || !length(x) || any(!is.finite(x))) {
+    stop("x must be a non-empty finite numeric feature matrix.")
+  }
+  if (length(label) != ncol(x) || anyNA(label)) {
+    stop("Provide one non-missing label per sample.")
+  }
   ulabel <- unique(label)
   if (length(ulabel) != 2L) {
     stop("fisher_lda currently supports binary labels only.")
@@ -24,23 +31,27 @@ fisher_lda <- function(x, label) {
   label1 <- (label == ulabel[1]); label2 <- !label1
   x1bar <- rowMeans(x[, label1, drop = FALSE])
   x2bar <- rowMeans(x[, label2, drop = FALSE])
-  x[, label1] <- x[, label1] - x1bar
-  x[, label2] <- x[, label2] - x2bar
+  delta <- x1bar - x2bar
+  if (all(delta == 0)) stop("Fisher LDA requires distinct class means.")
+  residuals <- x
+  residuals[, label1] <- x[, label1, drop = FALSE] - x1bar
+  residuals[, label2] <- x[, label2, drop = FALSE] - x2bar
 
-  # Solve in an SVD basis to avoid explicit inversion of within-class scatter.
-  svdx <- svd(x, nv = 0)
-  rmv  <- (svdx$d < 1e-14)
-  if (any(rmv)) {
-    svdx$d <- svdx$d[!rmv]
-    svdx$u <- svdx$u[, !rmv, drop = FALSE]
+  # Within-class scatter is U diag(d^2) U'. A nonzero component of the
+  # contrast in its null space separates the classes without any spread.
+  s <- svd(residuals, nv = 0L)
+  keep <- s$d > max(s$d) * max(dim(x)) * .Machine$double.eps
+  U <- s$u[, keep, drop = FALSE]
+  beta <- crossprod(U, delta)
+  null <- delta - as.vector(U %*% beta)
+  if (sum(null^2) > .Machine$double.eps * sum(delta^2)) {
+    phi <- null
+  } else {
+    phi <- as.vector(U %*% (beta / s$d[keep]^2))
   }
-  phi <- svdx$u %*% (crossprod(svdx$u, x1bar - x2bar) / svdx$d)
-  phi <- as.vector(phi); phi <- phi / sqrt(sum(phi^2))
-
+  phi <- as.vector(phi / sqrt(sum(phi^2)))
   score <- as.vector(crossprod(x, phi))
-  score_sd <- stats::sd(score)
-  if (!is.finite(score_sd) || score_sd == 0) score_sd <- 1
-  score <- score / score_sd
+  score <- (score - mean(score)) / stats::sd(score)
   list(direction = phi, score = score)
 }
 
@@ -129,16 +140,17 @@ multiclass_EL <- function(X, y, alpha = 0.5, lambda = 0.1,
          stop("`cov_type` must be 'oas', 'lw', or 'cov'."))
 }
 
-# Internal: symmetric matrix logarithm / inverse square root via eigen.
+# Internal: symmetric matrix logarithm with a scale-relative floor.
 .sym_logm <- function(S, eps = 1e-12) {
-  S <- (S + t(S)) / 2
-  e <- eigen(S, symmetric = TRUE)
-  e$vectors %*% (t(e$vectors) * log(pmax(e$values, eps)))
+  e <- .spd_eigen(S, eps)
+  e$vectors %*% (t(e$vectors) * log(e$values))
 }
-.sym_inv_sqrt <- function(S, eps = 1e-12) {
-  S <- (S + t(S)) / 2
-  e <- eigen(S, symmetric = TRUE)
-  e$vectors %*% (t(e$vectors) / sqrt(pmax(e$values, eps)))
+
+.validate_mdm_trials <- function(x, cov_type) {
+  .validate_trial_list(x)
+  if (cov_type == "cov" && any(vapply(x, function(m) nrow(m) <= ncol(m), logical(1)))) {
+    stop("cov_type='cov' needs more samples than channels per trial. Use 'oas' or 'lw' shrinkage instead.")
+  }
 }
 
 # Internal: trial-by-class distance matrix under the model's mean metric. The
@@ -148,6 +160,8 @@ multiclass_EL <- function(X, y, alpha = 0.5, lambda = 0.1,
 # precomputed once (not per trial).
 .mdm_distances <- function(model, x) {
   if (!is.list(x)) x <- list(x)
+  .validate_mdm_trials(x, model$cov_type)
+  .check_channels(x, model$channel_schema)
   cov_fun <- .mdm_cov_fun(model$cov_type)
   eps <- if (is.null(model$epsilon)) 1e-12 else model$epsilon
   metric <- if (is.null(model$metric)) "riemann" else model$metric
@@ -155,22 +169,19 @@ multiclass_EL <- function(X, y, alpha = 0.5, lambda = 0.1,
   prep <- switch(metric,
                  euclid    = means,
                  logeuclid = lapply(means, .sym_logm, eps = eps),
-                 riemann   = lapply(means, .sym_inv_sqrt, eps = eps))
+                 riemann   = lapply(means, function(A) .spd_roots(A, eps)$inv_sqrt))
   N <- length(x)
   D <- matrix(NA_real_, N, K, dimnames = list(NULL, model$classes))
   for (i in seq_len(N)) {
     C <- cov_fun(as.matrix(x[[i]]))
     Clog <- if (metric == "logeuclid") .sym_logm(C, eps) else NULL
+    if (metric == "riemann") C <- .regularize_cov(C, eps)
     for (k in seq_len(K)) {
       pk <- prep[[k]]
       D[i, k] <- switch(metric,
         euclid    = sqrt(sum((C - pk)^2)),
         logeuclid = sqrt(sum((Clog - pk)^2)),
-        riemann   = {
-          W  <- pk %*% C %*% pk
-          ew <- eigen((W + t(W)) / 2, symmetric = TRUE, only.values = TRUE)$values
-          sqrt(sum(log(pmax(ew, eps))^2))
-        })
+        riemann   = .distance_to_reference(C, pk))
     }
   }
   D
@@ -179,9 +190,8 @@ multiclass_EL <- function(X, y, alpha = 0.5, lambda = 0.1,
 #' Train a Riemannian Minimum Distance to Mean (MDM) classifier.
 #'
 #' Estimates one SPD class mean per label from per-trial covariance matrices.
-#' Test trials are then assigned to the nearest class mean under the
-#' affine-invariant Riemannian distance. The geometry reuses
-#' [riemannian_mean()] and [riemannian_distance()].
+#' Test trials are assigned to the nearest class mean using the distance
+#' corresponding to `metric`. Named channels must retain their training order.
 #'
 #' @param x List of trial matrices (`samples x channels`).
 #' @param y Class labels aligned with `x`.
@@ -189,9 +199,9 @@ multiclass_EL <- function(X, y, alpha = 0.5, lambda = 0.1,
 #' @param metric Class-mean metric forwarded to [riemannian_mean()]:
 #'   `"riemann"` (affine-invariant Fréchet mean, default), `"logeuclid"`, or
 #'   `"euclid"`.
-#' @param epsilon Numerical floor for SPD operations.
+#' @param epsilon Minimum covariance eigenvalue relative to the largest one.
 #' @return An object of class `"mdm"`: a list with per-class `means`, the
-#'   `classes` levels, and the `metric`/`cov_type`/`epsilon` used.
+#'   `classes` levels, `channel_schema`, and the `metric`/`cov_type`/`epsilon` used.
 #' @seealso [mdm_predict()]
 #' @examples
 #' set.seed(1)
@@ -206,36 +216,26 @@ mdm_train <- function(x, y,
                       epsilon = 1e-6) {
   cov_type <- match.arg(cov_type)
   metric   <- match.arg(metric)
-  if (!is.list(x) || length(x) == 0L) stop("`x` must be a non-empty trial list.")
+  .check_spd_epsilon(epsilon)
+  .validate_mdm_trials(x, cov_type)
+  schema <- .channel_schema(x)
   if (length(y) != length(x)) stop("length(y) must equal the number of trials.")
   if (anyNA(y)) stop("`y` contains NA labels.")
-  if (cov_type == "cov") {
-    bad <- which(vapply(x, function(m) nrow(as.matrix(m)) <= ncol(as.matrix(m)),
-                        logical(1)))
-    if (length(bad)) {
-      stop(sprintf(paste0("cov_type='cov' needs more samples than channels per ",
-                          "trial, but trial(s) %s are rank-deficient. Use 'oas' ",
-                          "or 'lw' shrinkage instead."),
-                   paste(utils::head(bad, 5), collapse = ", ")))
-    }
-  }
+  if (length(unique(y)) < 2L) stop("MDM requires at least two classes.")
 
   cov_fun  <- .mdm_cov_fun(cov_type)
   cov_list <- lapply(x, function(tr) cov_fun(as.matrix(tr)))
-  p <- nrow(cov_list[[1]])
 
   y <- factor(y)
   classes <- levels(y)
   means <- lapply(classes, function(cl) {
     sub <- cov_list[which(y == cl)]
-    # Force a 3D array so single-trial classes keep a valid stack dimension.
-    arr <- array(unlist(sub), dim = c(p, p, length(sub)))
-    riemannian_mean(arr, epsilon = epsilon, metric = metric)
+    riemannian_mean(sub, epsilon = epsilon, metric = metric)
   })
   names(means) <- classes
 
   structure(
-    list(means = means, classes = classes,
+    list(means = means, classes = classes, channel_schema = schema,
          metric = metric, cov_type = cov_type, epsilon = epsilon),
     class = "mdm"
   )

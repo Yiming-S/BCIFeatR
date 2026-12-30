@@ -13,6 +13,11 @@
 #' length(bank)
 #' @export
 build_bandpass_bank <- function(fs, bands, order = 3) {
+  if (!is.numeric(fs) || length(fs) != 1L || !is.finite(fs) || fs <= 0) {
+    stop("`fs` must be a positive sampling rate.")
+  }
+  if (!.is_positive_intish_scalar(order)) stop("`order` must be a positive integer.")
+  .validate_frequency_bands(bands, fs)
   lapply(bands,
          function(band) gsignal::butter(order, band / (fs / 2), type = "pass"))
 }

@@ -12,7 +12,8 @@ hjorth_parameters(data, log_activity = FALSE, epsilon = 1e-12)
 \item{log_activity}{When \code{TRUE}, return log activity instead of raw variance
 so the activity term shares the scale of the mobility/complexity terms.}
 
-\item{epsilon}{Numerical floor guarding the variance ratios.}
+\item{epsilon}{Positive floor relative to the largest of the three variances
+in each channel.}
 }
 \value{
 Numeric matrix (\verb{n_trials x (3 * n_channels)}): the activity block,
@@ -21,8 +22,9 @@ then the mobility block, then the complexity block.
 \description{
 Activity is the signal variance, mobility the square-root ratio of the
 first-difference variance to the signal variance, and complexity the ratio of
-the first-difference mobility to the signal mobility. Variance ratios are
-floored by \code{epsilon} so degenerate (flat) channels stay finite.
+the first-difference mobility to the signal mobility. A relative floor
+keeps the ratios finite under changes in signal units. For a flat
+channel, both ratios are defined to be one.
 }
 \examples{
 x <- lapply(1:6, function(i) matrix(rnorm(256 * 4), 256, 4))

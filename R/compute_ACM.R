@@ -8,21 +8,24 @@
 #' @param order Embedding order (number of delayed blocks).
 #' @param delay Delay between blocks in samples.
 #' @param shrinkage Covariance estimator: `no`, `LW`, or `oas`.
-#' @return SPD covariance matrix or list of matrices matching input shape.
+#' @return A covariance matrix or list of matrices matching input shape.
+#'   Sample covariance can be singular, for example with fewer time points
+#'   than embedded variables.
 #' @examples
 #' x <- lapply(1:4, function(i) matrix(rnorm(200 * 3), 200, 3))
 #' acm <- compute_ACM(x, order = 2, delay = 1, shrinkage = "oas")
 #' dim(acm[[1]])
 #' @export
 compute_ACM <- function(x, order = 2, delay = 1, shrinkage = c("no", "LW", "oas")) {
-	order <- as.integer(order)
-	delay <- as.integer(delay)
-	if (!is.finite(order) || length(order) != 1L || order < 1L) {
+	if (!.is_positive_intish_scalar(order)) {
 		stop("`order` must be an integer >= 1.")
 	}
-	if (!is.finite(delay) || length(delay) != 1L || delay < 1L) {
+	if (!.is_positive_intish_scalar(delay)) {
 		stop("`delay` must be an integer >= 1.")
 	}
+	order <- as.integer(order)
+	delay <- as.integer(delay)
+	.validate_trial_list(if (is.list(x)) x else list(x))
 	ntrials <- if (is.list(x)) length(x) else 1
 	acm <- vector("list", ntrials)
 	shrinkage <- match.arg(shrinkage)
@@ -34,7 +37,7 @@ compute_ACM <- function(x, order = 2, delay = 1, shrinkage = c("no", "LW", "oas"
 			augx <- xi
 		} else {
 			nsamp <- nrow(xi)
-			eff_len <- nsamp - (order - 1L) * delay
+			eff_len <- nsamp - (order - 1) * delay
 			if (eff_len < 2L) {
 				stop(sprintf(
 					"Insufficient time points (%d) for order=%d, delay=%d",

@@ -16,7 +16,10 @@ pca(data_list, k = 0.9, method = "combine", num_random = NULL)
 \item{num_random}{Number of sessions sampled when \code{method = 'random'}.}
 }
 \value{
-List containing reduced features, selected indices, and loadings.
+List containing reduced features, selected indices, loadings,
+channel contributions, and a fitted \code{pca_result}. Use
+\code{predict(fit$pca_result, newdata)[, fit$selected_indices, drop = FALSE]}
+to project new feature rows.
 }
 \description{
 Select principal components by explained-variance rank.

@@ -250,6 +250,7 @@ atmTrain <- function(x, params = NULL) {
   
   if (exists("perf_log_event", mode = "function")) perf_log_event("ATM_train_start")
   
+  schema <- .channel_schema(x)
   zfit <- atmZscoreFit(x)
   
   binSel <- params$bin
@@ -264,15 +265,15 @@ atmTrain <- function(x, params = NULL) {
   
   D  <- ncol(x[[1]])
   p  <- if (isTRUE(params$includeDiag)) D * D else D * (D - 1) / 2
-  # `vapply` enforces fixed output length and catches shape regressions early.
-  Fe <- t(vapply(
+  if (p == 0) stop("ATM without the diagonal requires at least two channels.")
+  Fe <- .trial_rows(
     x,
     function(tr) atmTrialFeature(
       trial = tr, zfit = zfit, zThresh = params$z, bin = binSel,
       minLen = params$minLen, useAbs = params$useAbs, includeDiag = params$includeDiag
     ),
-    FUN.VALUE = numeric(p)
-  ))
+    width = p
+  )
   
   if (exists("perf_log_event", mode = "function")) perf_log_event("ATM_train_end")
   
@@ -280,6 +281,7 @@ atmTrain <- function(x, params = NULL) {
     features = Fe,
     object = list(
       atmType       = "ATM",
+      schema        = schema,
       zfit          = zfit,
       z             = params$z,
       bin           = binSel,
@@ -299,19 +301,20 @@ atmTrain <- function(x, params = NULL) {
 #' @export
 atmTest <- function(x, object) {
   if (!is.list(x)) x <- list(x)
+  .check_channels(x, object$schema)
   D <- ncol(x[[1]])
   p <- if (isTRUE(object$includeDiag)) D * D else D * (D - 1) / 2
   
   if (exists("perf_log_event", mode = "function")) perf_log_event("ATM_test_start")
   
-  Fe <- t(vapply(
+  Fe <- .trial_rows(
     x,
     function(tr) atmTrialFeature(
       trial = tr, zfit = object$zfit, zThresh = object$z, bin = object$bin,
       minLen = object$minLen, useAbs = object$useAbs, includeDiag = object$includeDiag
     ),
-    FUN.VALUE = numeric(p)
-  ))
+    width = p
+  )
   
   if (exists("perf_log_event", mode = "function")) perf_log_event("ATM_test_end")
   

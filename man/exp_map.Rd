@@ -4,12 +4,14 @@
 \alias{exp_map}
 \title{Apply the affine-invariant exponential map from tangent to SPD space.}
 \usage{
-exp_map(P_omega, S_i)
+exp_map(P_omega, S_i, eps = 1e-12)
 }
 \arguments{
-\item{P_omega}{Reference SPD matrix or list with \code{sqrt} and \code{inv_sqrt}.}
+\item{P_omega}{Reference SPD matrix or list with \code{sqrt}.}
 
-\item{S_i}{Tangent matrix at \code{P_omega}.}
+\item{S_i}{Whitened tangent matrix returned by \code{\link[=log_map]{log_map()}}.}
+
+\item{eps}{Relative eigenvalue floor used for the reference in \code{\link[=log_map]{log_map()}}.}
 }
 \value{
 SPD matrix on the manifold.

@@ -15,8 +15,9 @@
 #' @param frequency_bands Non-empty list of `c(low, high)` bands in Hz.
 #' @param order Butterworth filter order.
 #' @param relative When `TRUE`, divide each channel's per-band powers by their
-#'   sum across the bank (per trial) and return the fractions in `(0, 1)`;
-#'   otherwise return log band power.
+#'   sum across the bank (per trial) and return fractions in `[0, 1]`.
+#'   A flat channel or a channel with zero power across the bank returns zeros.
+#'   When `FALSE`, return log band power.
 #' @param filters Optional pre-built filter bank from `build_bandpass_bank()`;
 #'   when supplied, `fs` and `order` are ignored. Use this to avoid redesigning
 #'   identical filters once per trial.
@@ -34,25 +35,34 @@ extract_bandpower <- function(data, fs, frequency_bands,
   }
   if (is.null(filters)) filters <- build_bandpass_bank(fs, frequency_bands, order)
   nbands <- length(filters)
+  if (!is.list(filters) || !nbands) stop("`filters` must be a non-empty filter bank.")
+  if (!is.logical(relative) || length(relative) != 1L || is.na(relative)) {
+    stop("`relative` must be TRUE or FALSE.")
+  }
   M1 <- as.matrix(data[[1]])
   nch <- ncol(M1)
   ch_names <- colnames(M1)
   if (is.null(ch_names)) ch_names <- paste0("ch", seq_len(nch))
 
-  feats <- t(vapply(data, function(tr) {
+  feats <- .trial_rows(data, function(tr) {
     M <- as.matrix(tr)
     # Per-band power = variance of the band-pass filtered signal (nch x nbands).
     pw <- vapply(filters, function(f) .col_vars(gsignal::filtfilt(f, M)),
                  numeric(nch))
+    # vapply drops the leading dimension when the result length is one.
+    dim(pw) <- c(nch, nbands)
+    # Filtering a constant signal can leave roundoff-sized residuals whose
+    # ratios would otherwise look like genuine relative band power.
+    pw[.col_vars(M) == 0, ] <- 0
     if (isTRUE(relative)) {
       denom <- rowSums(pw)
       denom[!is.finite(denom) | denom <= 0] <- 1
       val <- pw / denom
     } else {
-      val <- log(pmax(pw, 1e-16))
+      val <- .log_power(pw)
     }
     as.vector(val)
-  }, numeric(nch * nbands)))
+  }, nch * nbands)
 
   colnames(feats) <- paste0("bp_b", rep(seq_len(nbands), each = nch),
                             "_", rep(ch_names, times = nbands))

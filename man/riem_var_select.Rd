@@ -2,30 +2,35 @@
 % Please edit documentation in R/Riemannian_utils.R
 \name{riem_var_select}
 \alias{riem_var_select}
-\title{Select manifold variables with adaptive FDR escalation.}
+\title{Screen manifold variables at a fixed threshold.}
 \usage{
 riem_var_select(
   cov_matrices,
   fdr_level = 0.05,
   max_fdr = 0.9,
   min_features = 3,
-  epsilon = 1e-06
+  epsilon = 1e-06,
+  metric = c("euclid", "logeuclid", "riemann")
 )
 }
 \arguments{
 \item{cov_matrices}{List of SPD matrices.}
 
-\item{fdr_level}{Initial FDR level.}
+\item{fdr_level}{Threshold passed to \code{\link[=variable_selection]{variable_selection()}}.}
 
-\item{max_fdr}{Maximum FDR allowed during escalation.}
+\item{max_fdr}{Compatibility argument. The threshold is no longer increased.}
 
-\item{min_features}{Minimum number of selected features.}
+\item{min_features}{If fewer coordinates pass, leave all coordinates unchanged.}
 
-\item{epsilon}{Numerical floor.}
+\item{epsilon}{Minimum covariance eigenvalue relative to the largest one.}
+
+\item{metric}{Mean metric used for the tangent reference.}
 }
 \value{
-List with reference \code{P_omega} and binary selector \code{W_tilde}.
+List with reference \code{P_omega}, binary selector \code{W_tilde}, indices
+passing the screen (\code{indices}), and \code{fallback}, which is true when the
+filter passes all coordinates because too few passed the screen.
 }
 \description{
-Select manifold variables with adaptive FDR escalation.
+Screen manifold variables at a fixed threshold.
 }

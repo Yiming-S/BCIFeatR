@@ -23,17 +23,16 @@ mdm_train(
 \code{"riemann"} (affine-invariant Fréchet mean, default), \code{"logeuclid"}, or
 \code{"euclid"}.}
 
-\item{epsilon}{Numerical floor for SPD operations.}
+\item{epsilon}{Minimum covariance eigenvalue relative to the largest one.}
 }
 \value{
 An object of class \code{"mdm"}: a list with per-class \code{means}, the
-\code{classes} levels, and the \code{metric}/\code{cov_type}/\code{epsilon} used.
+\code{classes} levels, \code{channel_schema}, and the \code{metric}/\code{cov_type}/\code{epsilon} used.
 }
 \description{
 Estimates one SPD class mean per label from per-trial covariance matrices.
-Test trials are then assigned to the nearest class mean under the
-affine-invariant Riemannian distance. The geometry reuses
-\code{\link[=riemannian_mean]{riemannian_mean()}} and \code{\link[=riemannian_distance]{riemannian_distance()}}.
+Test trials are assigned to the nearest class mean using the distance
+corresponding to \code{metric}. Named channels must retain their training order.
 }
 \examples{
 set.seed(1)

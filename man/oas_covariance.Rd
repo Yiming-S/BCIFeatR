@@ -9,7 +9,7 @@ oas_covariance(X, eps = 1e-12)
 \arguments{
 \item{X}{Numeric matrix (\verb{samples x variables}).}
 
-\item{eps}{Small threshold for safe denominator handling.}
+\item{eps}{Relative tolerance for the squared distance to scaled identity.}
 }
 \value{
 Symmetric positive semi-definite covariance estimate.

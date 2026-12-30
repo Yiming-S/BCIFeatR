@@ -1,5 +1,7 @@
 # BCIFeatR
 
+[Documentation](https://yiming-s.github.io/BCIFeatR/) · [Method selection](https://yiming-s.github.io/BCIFeatR/ALGORITHM_SELECTION_GUIDE.html) · [EEG tutorial](https://yiming-s.github.io/BCIFeatR/articles/mi-decoding.html) · [Function reference](https://yiming-s.github.io/BCIFeatR/reference/)
+
 <p align="center">
   <img src="man/figures/bcifeatr-cover.svg" alt="BCIFeatR cover: EEG trials flow into feature families and a unified train/test API" width="100%">
 </p>
@@ -25,12 +27,14 @@ fit <- feat_ex_train(x_train, y_train, feature = "CSP",
                      params = list(ncomps = 4L))
 
 X_train <- fit$features
-X_test  <- feat_ex_test(x_test, fit$object, feature = "CSP")
+X_test  <- feat_ex_test(x_test, fit$object)
 ```
 
 `feat_ex_train()` and `feat_ex_test()` are snake_case aliases for the original
 `featEx4Train()` and `featEx4Test()` entry points; the legacy names remain fully
-supported.
+supported. Since 0.3.5, the fitted object identifies the feature method and
+numerical tolerance. An explicit mismatch raises an error. Refit older models
+and their downstream classifiers when upgrading.
 
 ## Why BCIFeatR?
 
@@ -41,8 +45,8 @@ supported.
 - **BCI-oriented utilities** for shrinkage covariance estimation, filter banks,
   feature selection, lightweight classifiers, SimAM attention, and MCCA
   multi-view fusion.
-- **Real-data smoke testing** on Zhou2016 and BNCI2014-004 motor-imagery data,
-  with results in the expected published range.
+- **Real-data comparisons** on Zhou2016 and BNCI2014-004 motor-imagery data
+  using the original inputs and the same signals scaled by 10⁻⁶.
 
 ## Installation
 
@@ -63,20 +67,34 @@ remotes::install_github("Yiming-S/BCIFeatR", dependencies = TRUE)
 | `logvar_pca` | Log-variance after PCA projection |
 | `CSP` | Common Spatial Patterns |
 | `FBCSP` | Filter-Bank CSP |
-| `FBCSSP` | Filter-Bank CSSP with time-delay embedding |
+| `FBCSSP` | Per-band CSP followed by a second CSP on the concatenated projections |
 | `TS` | Tangent-space projection from covariance matrices |
 | `ACM_TS` | Augmented Covariance Matrix plus tangent space |
-| `Riemannian` | Riemannian mean plus log-map, with optional geodesic/FGDA filtering |
+| `Riemannian` | Whitened log map at a fitted reference, with optional filtering |
 | `ATM` | Avalanche Transition Matrix |
 | `bandpower` | Per-channel log or relative band power over a frequency-band bank |
 | `Hjorth` | Per-channel Hjorth activity, mobility, and complexity |
 | `MVAR` | Per-trial vector-autoregression coefficients plus residual log-variance |
 | `MSVAR` | Per-class Markov-switching VAR log-likelihood features |
 
+For `FBCSSP`, set `ncomps = c(2L, 3L)` for two components per band and
+three at the second stage in a full-rank binary problem.
+
+`TS` uses row order and multiplies off-diagonal entries by √2. The default
+`Riemannian` transform uses column order with unit weights. Both use an
+arithmetic reference by default. Set `metric = "riemann"` for the
+affine-invariant mean. See `fit$object$coordinates` for the output order.
+For the previous covariance representation, set
+`representation = "covariance"` in the `Riemannian` parameters. The default
+jitter is now zero. For `Riemannian` and `ACM_TS`, `use_filter = TRUE`
+selects tangent variables and `use_filter = "fgda"` fits supervised filters.
+
 ## Data format
 
 - **Trials** (`x`): a list of numeric matrices, each `samples x channels`.
-  All trials must have the same number of channels.
+  Use the same signal units and electrode order at training and prediction.
+  Named electrodes must have unique, nonempty names in the same order across
+  all trials. Unnamed matrices are matched by position.
 - **Labels** (`y`): a factor or coercible vector with one entry per trial.
 - **Sessions**: for multi-session inputs, pass lists of trial-lists and
   label-vectors. Each session is fitted/transformed independently using the
@@ -102,11 +120,31 @@ mdm <- mdm_train(x_train, y_train, metric = "logeuclid")
 y_hat <- predict(mdm, x_test)
 dists <- predict(mdm, x_test, type = "distance")
 
-# Markov-switching VAR generative classifier
-msv <- msvar_train(x_train, y_train, M = 2L, p = 1L, seed = 1L)
+# Learn CSP filters and per-component scales from the training trials
+joint <- csp_msvar_train(x_train, y_train, M = 2L, p = 1L)
+y_hat <- predict(joint, x_test)
+joint$msvar$diagnostics
+
+# Standalone Markov-switching VAR classifier
+msv <- msvar_train(x_train, y_train, M = 2L, p = 1L)
 y_hat <- predict(msv, x_test)
 ll <- predict(msv, x_test, type = "loglik")
+msv$diagnostics
 ```
+
+The CSP and MSVAR classifier takes raw trials. Its default
+`normalization = "training"` centers each projected trial and learns one RMS
+per component across the training set. Prediction reuses these scales,
+preserving differences in component power across trials. Standalone
+`msvar_train()` and the MSVAR feature default to `normalization = "trial"`.
+For trials already projected by hand, request `normalization = "training"`
+explicitly to retain relative power.
+
+Since 0.3.7 the default MSVAR fit uses deterministic windows and a pooled
+residual energy start. Each class keeps the higher training likelihood.
+Diagnostics include both likelihoods, the selected start, the best iteration
+and state occupancies. For randomized windows use
+`control = list(segments = "random")` and set `seed` for reproducibility.
 
 ## Multi-view fusion
 
@@ -141,23 +179,25 @@ fit <- feat_ex_train(
 
 ## Real-data validation
 
-The package has been exercised end-to-end on two independent motor-imagery EEG
-datasets using leakage-safe session-disjoint protocols:
+The historical cross-session benchmark used Zhou2016 and BNCI2014-004.
+The following results predate the 0.3.5–0.3.7 changes. Values are mean
+balanced accuracy and between-subject standard deviation.
 
 | Dataset | Protocol | Best method | Best balanced accuracy |
 |---|---|---:|---:|
 | Zhou2016, 4 subjects, 14 channels | leave-one-session-out | CSP | 0.81 +/- 0.09 |
 | BNCI2014-004, 9 subjects, 3 channels | train T-sessions, test E-sessions | FBCSP | 0.76 +/- 0.12 |
 
-See the
-[real-data benchmark report](https://github.com/Yiming-S/BCIFeatR/blob/main/benchmarks/BCIFeatR_realdata_report.md)
-for protocols, per-subject results, and notes from robustness testing.
+See the [historical report](benchmarks/BCIFeatR_realdata_report.md)
+for the previous protocol and results.
 
 ## Testing
 
 ```r
 devtools::test()
+```
 
+```sh
 # Full source-package check
 R CMD build .
 R CMD check BCIFeatR_*.tar.gz

@@ -58,7 +58,7 @@ preprocessing stats — is reused, never re-estimated on test).
 ```{r features}
 fit  <- featEx4Train(train$x, train$y, feature = "CSP", params = list(ncomps = 4L))
 Xtr  <- fit$features                       # trials x features
-Xte  <- featEx4Test(test$x, fit$object, feature = "CSP")
+Xte  <- featEx4Test(test$x, fit$object)
 dim(Xtr); dim(Xte)
 ```
 
@@ -131,17 +131,34 @@ dim(mcca_transform(mc, list(V1, V2))$consensus)
 
 ## Cross-session input
 
-When you have multiple recording sessions, pass a list of trial-lists and a list
-of label-vectors; each session is fitted/transformed independently and returned
-as a list of per-session results.
+For separate fits on two training sessions, pass a list of trial lists and a
+list of label vectors. Each session gets its own fitted object.
 
 ```{r sessions}
+sessions <- list(train, simulate_mi(40, seed = 3), test)
 multi <- featEx4Train(
-  x = list(train$x, test$x),
-  y = list(train$y, test$y),
+  x = lapply(sessions[1:2], function(s) s$x),
+  y = lapply(sessions[1:2], function(s) s$y),
   feature = "logvar", params = list()
 )
 length(multi); dim(multi[[1]]$features)
+```
+
+For leave-one-session-out evaluation, pool the other two sessions for each
+fit. Use the held-out labels only to score the predictions.
+
+```{r held-out-sessions}
+accuracy <- vapply(seq_along(sessions), function(k) {
+  training <- sessions[-k]
+  x <- do.call(c, lapply(training, function(s) s$x))
+  y <- do.call(c, lapply(training, function(s) s$y))
+  fit <- feat_ex_train(x, y, "CSP", list(ncomps = 4L))
+  classifier <- multiclass_EL(fit$features, y, alpha = 0.5, lambda = 0.1)
+  features <- feat_ex_test(sessions[[k]]$x, fit$object)
+  predicted <- classifier$predict(features)
+  mean(predicted == sessions[[k]]$y)
+}, numeric(1))
+accuracy
 ```
 
 ## Where to go next
@@ -149,5 +166,8 @@ length(multi); dim(multi[[1]]$features)
 * `?featEx4Train` lists every supported `feature` and its `params`.
 * `mdm_train()` / `msvar_train()` are generative classifiers; `mcca_train()`
   fuses views; `simAM()` is the standalone attention transform.
-* The Markov-switching VAR feature/classifier (`feature = "MSVAR"`,
-  `msvar_train()`) is strongest on low-dimensional (e.g. CSP-projected) trials.
+* Use `fit <- csp_msvar_train(x_train, y_train)` and `predict(fit, x_test)`
+  to train CSP and MSVAR together. Training learns the projection and
+  a single RMS per component to retain relative power. The default
+  initialization uses deterministic segments. For a manually projected
+  trial list, use `msvar_train(..., normalization = "training")`.

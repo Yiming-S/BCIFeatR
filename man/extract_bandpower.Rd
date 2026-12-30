@@ -23,8 +23,9 @@ extract_bandpower(
 \item{order}{Butterworth filter order.}
 
 \item{relative}{When \code{TRUE}, divide each channel's per-band powers by their
-sum across the bank (per trial) and return the fractions in \verb{(0, 1)};
-otherwise return log band power.}
+sum across the bank (per trial) and return fractions in \verb{[0, 1]}.
+A flat channel or a channel with zero power across the bank returns zeros.
+When \code{FALSE}, return log band power.}
 
 \item{filters}{Optional pre-built filter bank from \code{build_bandpass_bank()};
 when supplied, \code{fs} and \code{order} are ignored. Use this to avoid redesigning

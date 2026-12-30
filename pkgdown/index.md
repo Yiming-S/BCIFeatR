@@ -1,0 +1,67 @@
+# BCIFeatR
+
+<!-- version -->
+
+[![R version](https://img.shields.io/badge/R-4.0.0%2B-2557a7)](#installation) [![MIT license](https://img.shields.io/badge/license-MIT-13795b)](LICENSE.html) [![R reference](https://img.shields.io/badge/docs-R_reference-325570)](reference/index.html) [![Feature methods](https://img.shields.io/badge/features-13_methods-535a76)](ALGORITHM_SELECTION_GUIDE.html)
+
+**BCIFeatR is an R package for EEG feature extraction in brain–computer interfaces (BCIs).** Fit spatial filters, measure band power or model temporal dynamics on training trials. Apply the fitted transform to new trials with the same channel order.
+
+[Install](#installation) · [Quick start](#quick-start) · [EEG tutorial](articles/mi-decoding.html) · [Methods](#methods) · [Method selection](ALGORITHM_SELECTION_GUIDE.html) · [R reference](reference/index.html) · [Citation](authors.html#citation)
+
+![The same 12 simulated test trials before and after common spatial patterns (CSP) projection.](man/figures/csp-example.svg)
+
+Each point is one trial. The classes overlap in channel log variance and separate after CSP projection in this simulation. The axes use different ranges. The quick start below generates both sets of points.
+
+## Installation
+
+<!-- install -->
+
+## Quick start
+
+Start with a list of trial matrices. Rows are time samples and columns are EEG channels. Keep one label per training trial.
+
+This example simulates a 10 Hz rhythm in two channels. The channels share the same phase in class A and have opposite phases in class B. Independent noise is added to each channel. The first 24 trials train the filters and the last 12 are held out.
+
+```r
+<!-- example -->
+# [1] 12  2
+```
+
+Each row of `after` holds two CSP log variances for one test trial.
+To plot the same feature pairs as in the figure, use the held-out labels to color the points.
+
+```r
+group <- y[25:36]
+colors <- c("#2056c9", "#bc490c")[group]
+plot(before, col = colors, pch = 16, main = "Channel log variance")
+plot(after, col = colors, pch = 16, main = "CSP log variance")
+```
+
+## Methods
+
+Use [the selection guide](ALGORITHM_SELECTION_GUIDE.html) to choose among 13 values of `feature`. Pass each method's settings in `params` when calling `feat_ex_train()`. Pass the fitted object to `feat_ex_test()` to reuse the training settings.
+
+| Measurement | Feature names |
+|:--|:--|
+| Channel variance and principal components | `logvar`, `logvar_pca` |
+| Frequency content and signal shape | `bandpower`, `Hjorth` |
+| Spatial patterns across channels and frequency bands | `CSP`, `FBCSP`, `FBCSSP` |
+| Covariance structure | `TS`, `ACM_TS`, `Riemannian` |
+| Transitions in channel activity | `ATM` |
+| Temporal dynamics | `MVAR`, `MSVAR` |
+
+## CSP and MSVAR
+
+[`csp_msvar_train()`](reference/csp_msvar_train.html) fits the spatial filters and the switching model together. By default, it learns one scale per component across training trials, preserving differences in power between trials. The standalone [`msvar_train()`](reference/msvar_train.html) scales each trial separately by default. Both use deterministic initialization in 0.3.7.
+
+## Motor imagery and cross-session evaluation
+
+The [EEG tutorial](articles/mi-decoding.html) walks through signal simulation, feature extraction, classification and feature fusion. For cross-session evaluation, hold out an entire session before fitting the transform. Choose parameters within the training sessions.
+
+To compare feature distributions across recording sessions, see [DA4BCI](https://yiming-s.github.io/DA4BCI/). For whitening EEG trials, see [eegwhiten](https://yiming-s.github.io/eegwhiten/).
+
+## Author and citation
+
+[Yiming Shen](https://yimings.com.cn/) maintains BCIFeatR. Use `citation("BCIFeatR")` for the installed version or copy the [BibTeX entry](authors.html#citation).
+
+[Project page](https://yimings.com.cn/portfolio/2026-r-package-bcifeatr/) · [Version history](news/index.html) · [Report an issue](https://github.com/Yiming-S/BCIFeatR/issues)

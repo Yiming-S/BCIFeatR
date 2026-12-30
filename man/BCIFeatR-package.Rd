@@ -12,6 +12,7 @@ A comprehensive feature extraction library for EEG-based brain-computer interfac
 Useful links:
 \itemize{
   \item \url{https://github.com/Yiming-S/BCIFeatR}
+  \item \url{https://yiming-s.github.io/BCIFeatR/}
   \item Report bugs at \url{https://github.com/Yiming-S/BCIFeatR/issues}
 }
 

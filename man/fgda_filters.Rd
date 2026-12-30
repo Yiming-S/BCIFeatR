@@ -4,17 +4,25 @@
 \alias{fgda_filters}
 \title{Estimate FGDA filter weights in tangent space.}
 \usage{
-fgda_filters(cov_matrices, labels, epsilon = 1e-06)
+fgda_filters(
+  cov_matrices,
+  labels,
+  epsilon = 1e-06,
+  metric = c("euclid", "logeuclid", "riemann")
+)
 }
 \arguments{
 \item{cov_matrices}{List of SPD matrices.}
 
 \item{labels}{Class labels aligned with \code{cov_matrices}.}
 
-\item{epsilon}{Numerical floor.}
+\item{epsilon}{Minimum covariance eigenvalue relative to the largest one.}
+
+\item{metric}{Mean metric used for the tangent reference.}
 }
 \value{
-List with \code{W_tilde} selector weights and manifold reference \code{P_omega}.
+List with \code{W_tilde} discriminant directions in \code{\link[=map_2_tangent_space]{map_2_tangent_space()}}
+coordinates and the reference roots \code{P_omega} for \code{\link[=geodesic_filtering]{geodesic_filtering()}}.
 }
 \description{
 Estimate FGDA filter weights in tangent space.

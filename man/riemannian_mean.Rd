@@ -8,7 +8,8 @@ riemannian_mean(
   cov_matrices,
   max_iterations = 30,
   epsilon = 1e-05,
-  metric = c("euclid", "logeuclid", "riemann")
+  metric = c("euclid", "logeuclid", "riemann"),
+  tol = 1e-08
 )
 }
 \arguments{
@@ -16,11 +17,13 @@ riemannian_mean(
 
 \item{max_iterations}{Maximum number of fixed-point updates (affine-invariant only).}
 
-\item{epsilon}{Convergence threshold and eigenvalue floor in log-domain steps.}
+\item{epsilon}{Minimum covariance eigenvalue relative to the largest one.}
 
 \item{metric}{One of \code{"euclid"} (arithmetic mean, fastest — default),
 \code{"logeuclid"} (matrix-log arithmetic mean, closed form), or
 \code{"riemann"} (affine-invariant Fréchet mean, iterative).}
+
+\item{tol}{Convergence threshold for the norm of the mean tangent step.}
 }
 \value{
 SPD matrix representing the manifold mean.

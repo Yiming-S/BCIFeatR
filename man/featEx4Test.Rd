@@ -5,21 +5,13 @@
 \alias{feat_ex_test}
 \title{Transform test trials using a trained feature object.}
 \usage{
-featEx4Test(
-  x,
-  object,
-  feature = c("logvar", "logvar_pca", "CSP", "FBCSP", "FBCSSP", "TS", "ACM_TS",
-    "Riemannian", "ATM", "bandpower", "Hjorth", "MVAR", "MSVAR"),
-  epsilon = 1e-06,
-  skip_validation = FALSE
-)
+featEx4Test(x, object, feature = NULL, epsilon = NULL, skip_validation = FALSE)
 
 feat_ex_test(
   x,
   object,
-  feature = c("logvar", "logvar_pca", "CSP", "FBCSP", "FBCSSP", "TS", "ACM_TS",
-    "Riemannian", "ATM", "bandpower", "Hjorth", "MVAR", "MSVAR"),
-  epsilon = 1e-06,
+  feature = NULL,
+  epsilon = NULL,
   skip_validation = FALSE
 )
 }
@@ -28,9 +20,12 @@ feat_ex_test(
 
 \item{object}{Train-time object returned by \code{featEx4Train}.}
 
-\item{feature}{Feature mode, must match training branch.}
+\item{feature}{Inferred from the fitted object if omitted. If supplied,
+must match the training method. Legacy objects without metadata need
+an explicit method. For unprocessed log variance, \code{object = NULL} is valid.}
 
-\item{epsilon}{Numerical floor used in SPD operations.}
+\item{epsilon}{If omitted, uses the training value. An explicit value must
+match the saved relative eigenvalue floor.}
 
 \item{skip_validation}{When \code{TRUE}, bypasses test-time finiteness/contract
 checks for use inside hot CV loops. Do not set on untrusted data.}

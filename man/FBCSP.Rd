@@ -20,7 +20,8 @@ FBCSP(data_list, labels, fs, frequency_bands, channels = NULL, ncomps = 5)
 \item{ncomps}{Components per band.}
 }
 \value{
-List with per-band filters, projected patterns, features, and eigen ratios.
+List with per-band filters, projected patterns, log sample variances
+(one row per trial), and eigen ratios.
 }
 \description{
 Train Filter Bank CSP and return per-band features.

@@ -11,7 +11,7 @@ prepare_csp_filters(
   channels,
   csp_type,
   frequency_bands = list(c(8, 30), c(11, 20), c(21, 30), c(31, 40)),
-  ncomps = c(3, 3)
+  ncomps = 3L
 )
 }
 \arguments{
@@ -27,7 +27,8 @@ prepare_csp_filters(
 
 \item{frequency_bands}{List of band ranges.}
 
-\item{ncomps}{Components per stage.}
+\item{ncomps}{A positive component count per stage, or for FBCSSP a pair
+giving the per-band count followed by the second-stage count.}
 }
 \value{
 List with projected training patterns and trained filters.

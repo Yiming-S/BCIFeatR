@@ -27,7 +27,7 @@
 
 # Companion-matrix stability test for a VAR coefficient block.
 check_stable_var <- function(A, p) {
-  n <- ncol(A)
+  n <- nrow(A)
   companion_matrix <- matrix(0, n * p, n * p)
   companion_matrix[1:n, ] <- A
   if (p > 1) {
@@ -52,12 +52,36 @@ rand_segments <- function(tt, minlen = 1, maxlen = tt, nsegments = 100) {
   cbind(start, end)
 }
 
+# Stratify the old sampling law over lengths (one vote per feasible interval).
+# Each stratum contributes a representative length and windows at evenly
+# spaced positions, including the two endpoints. Merge repeated lengths before
+# placing windows so rounding cannot give a duplicate window extra votes.
+.msvar_grid <- function(tt, minlen, maxlen, nsegments) {
+  lengths <- minlen:maxlen
+  count <- tt - lengths + 1
+  strata <- min(length(lengths), floor(sqrt(nsegments)))
+  q <- (seq_len(strata) - 0.5) / strata
+  representative <- lengths[1L + findInterval(q, cumsum(count) / sum(count))]
+  budget <- diff(round(seq(0, nsegments, length.out = strata + 1L)))
+  windows <- lapply(unique(representative), function(len) {
+    places <- tt - len + 1L
+    k <- min(places, sum(budget[representative == len]))
+    start <- as.integer(round(seq(1, places, length.out = k)))
+    cbind(start = start, end = as.integer(start + len - 1L))
+  })
+  do.call(rbind, windows)
+}
+
+.msvar_no_segments <- function(reason) {
+  stop(errorCondition(reason, class = "msvar_no_segments"))
+}
+
 #' Fit a least-squares vector autoregression VAR(p).
 #'
 #' Ordinary-least-squares VAR(p) estimate of the stacked coefficient matrix,
 #' innovation covariance, and mean of a multivariate series, with a
-#' pseudo-inverse fallback for rank-deficient designs and an eigenvalue floor on
-#' the innovation covariance.
+#' pseudo-inverse fallback for rank-deficient designs and a scale-relative
+#' eigenvalue floor on the innovation covariance.
 #'
 #' @param y Numeric matrix (`samples x channels`); a vector is treated as a
 #'   single channel.
@@ -77,8 +101,10 @@ rand_segments <- function(tt, minlen = 1, maxlen = tt, nsegments = 100) {
 #' fit$theta$A
 #' @export
 fit_var <- function(y, p, subset = NULL) {
+  if (!.is_positive_intish_scalar(p) || p >= NROW(y)) {
+    stop("`p` must be a positive integer smaller than the sample count.")
+  }
   p <- as.integer(p)
-  stopifnot(p > 0 & p < NROW(y))
   if (!is.matrix(y)) dim(y) <- c(length(y), 1)
   dimy <- dim(y)
   n <- dimy[2]
@@ -103,28 +129,34 @@ fit_var <- function(y, p, subset = NULL) {
   ybar <- colMeans(y)
   xbar <- colMeans(x)
 
-  yty <- crossprod(y) / tt - tcrossprod(ybar)
-  xtx <- crossprod(x) / tt - tcrossprod(xbar)
-  xty <- crossprod(x, y) / tt - tcrossprod(xbar, ybar)
+  # Center before forming cross-products to avoid subtracting large offsets.
+  xc <- sweep(x, 2, xbar, "-")
+  yc <- sweep(y, 2, ybar, "-")
+  xtx <- crossprod(xc) / tt
+  xty <- crossprod(xc, yc) / tt
   A <- tryCatch(t(solve(xtx, xty)), error = function(e) NULL)
   if (is.null(A)) {
     eig <- eigen(xtx, TRUE)
     eigvals <- eig$values
-    lb <- max(1e-14, 1e-8 * eigvals[1])
+    lb <- max(0, 1e-8 * eigvals[1])
     keep <- which(eigvals > lb)
     if (length(keep) == 0) {
       A <- matrix(0, n, n * p)
     } else {
       eigvals <- eigvals[keep]
-      eigvecs <- eig$vectors[, keep]
+      eigvecs <- eig$vectors[, keep, drop = FALSE]
       A <- crossprod(xty, eigvecs) %*% (t(eigvecs) / eigvals)
     }
   }
 
-  Q <- yty + A %*% tcrossprod(xtx, A) - (A %*% xty) - t(A %*% xty)
+  # Working with the residuals directly also preserves small innovations
+  # when a smooth signal is almost entirely explained by its lags.
+  residuals <- yc - tcrossprod(xc, A)
+  Q <- crossprod(residuals) / tt
   eig <- eigen(Q, TRUE)
   eigvals <- eig$values
-  lb <- max(1e-14, 1e-8 * eigvals[1])
+  lb <- max(.Machine$double.xmin, 1e-8 * eigvals[1],
+            .Machine$double.eps * max(colMeans(yc^2)))
   if (eigvals[n] < lb) {
     eigvals <- pmax(eigvals, lb)
     eigvecs <- eig$vectors
@@ -134,8 +166,10 @@ fit_var <- function(y, p, subset = NULL) {
   mu <- ybar - A %*% xbar
   logdetQ <- sum(log(eigvals))
   ss0 <- if (tt0 == 0) 0 else sum(y0^2)
-  nLL <- (n * (tt + tt0) * log(2 * pi)) + ss0 + (tt * logdetQ) + (n * tt)
-  sse <- ss0 + tt * sum(diag(Q))
+  # The usual n * tt shortcut fails if Q was regularized.
+  mahalanobis <- sum(backsolve(chol(Q), t(residuals), transpose = TRUE)^2)
+  nLL <- (n * (tt + tt0) * log(2 * pi)) + ss0 + (tt * logdetQ) + mahalanobis
+  sse <- ss0 + sum(residuals^2)
   if (tt0 == 0) {
     sst <- sum(y^2) - tt * sum(ybar^2)
   } else {
@@ -149,14 +183,36 @@ fit_var <- function(y, p, subset = NULL) {
   out
 }
 
-# M-step VAR stability regularizer: shrink coefficient eigenvalues toward the
-# unit circle, keeping the candidate that lowers the weighted-LS objective.
+# Multiplying lag l by c^l multiplies every companion root by c. This works
+# even if the coefficient matrix has no invertible eigenvector basis.
+.msvar_stabilize <- function(A, p, limit = 0.99) {
+  if (!is.matrix(A) || !is.numeric(A) || !nrow(A) || any(!is.finite(A)) ||
+      !.is_positive_intish_scalar(p) || ncol(A) != nrow(A) * p) {
+    stop("Expected a finite n by (n * p) VAR coefficient matrix.")
+  }
+  if (!is.numeric(limit) || length(limit) != 1L || !is.finite(limit) ||
+      limit <= 0 || limit >= 1) stop("limit must be strictly between 0 and 1.")
+  n <- nrow(A)
+  companion <- matrix(0, n * p, n * p)
+  companion[seq_len(n), ] <- A
+  if (p > 1L) {
+    idx <- seq_len(n * (p - 1L))
+    companion[cbind(n + idx, idx)] <- 1
+  }
+  radius <- max(Mod(eigen(companion, only.values = TRUE)$values))
+  if (radius <= limit) return(A)
+  sweep(A, 2L, rep((limit / radius)^seq_len(p), each = n), "*")
+}
+
+# M-step VAR stability regularizer. A mean of stable VAR coefficients need
+# not be stable, so a pooled initial value must also pass the stability test.
 regularize_A <- function(A, eigvals, sum_MPb, sum_MCP, A_old, Q_old) {
   n <- nrow(A)
   p <- ncol(A) / n
-  A_best <- A_old
-  invQA <- solve(Q_old, A_old)
-  objective_best <- sum(invQA * (A_old %*% sum_MPb)) - 2 * sum(invQA * sum_MCP)
+  Q_old <- matrix(Q_old, n, n)
+  A_best <- if (check_stable_var(A_old, p)) A_old else .msvar_stabilize(A_old, p)
+  invQA <- solve(Q_old, A_best)
+  objective_best <- sum(invQA * (A_best %*% sum_MPb)) - 2 * sum(invQA * sum_MCP)
 
   cc <- .99 / max(abs(eigvals))
   Aj <- A
@@ -175,8 +231,14 @@ regularize_A <- function(A, eigvals, sum_MPb, sum_MCP, A_old, Q_old) {
     nrm <- abs(eigA$values)
     shrink <- (nrm > .99)
     eigA$values[shrink] <- eigA$values[shrink] * (.99 / nrm[shrink])
-    Aj <- eigA$vectors %*% diag(eigA$values) %*% solve(eigA$vectors)
-    Aj <- Re(Aj)
+    # With repeated or nearly defective roots, retain the stable candidate
+    # above rather than inverting a numerically singular basis.
+    invV <- tryCatch({
+      if (rcond(eigA$vectors) > sqrt(.Machine$double.eps)) solve(eigA$vectors)
+    }, error = function(e) NULL)
+    if (is.null(invV)) return(A_best)
+    Aj <- Re(eigA$vectors %*% diag(eigA$values, n) %*% invV)
+    if (!check_stable_var(Aj, p)) return(A_best)
     invQA <- solve(Q_old, Aj)
     objective <- sum(invQA * (Aj %*% sum_MPb)) - 2 * sum(invQA * sum_MCP)
     if (objective < objective_best) {
@@ -195,6 +257,21 @@ M_var <- function(Ms, sum_MCP, sum_MP, sum_MPb, sum_Ms2, xbar, ybar,
   tt <- nrow(Ms)
   n <- nrow(sum_MP)
   p <- ncol(sum_MCP) / n
+  sum_M <- colSums(Ms[(p + 1):tt, , drop = FALSE])
+
+  # The caller centers both X and Y by regime. For a fixed intercept b,
+  # regression instead uses X and Y - b without estimating another offset.
+  # Restore the mean terms in all three weighted cross-products, including
+  # the response moment needed for Q when both b and A are fixed.
+  if (!is.null(fixed$mu) && (is.null(fixed$A) || is.null(fixed$Q))) {
+    for (j in seq_len(M)) {
+      dx <- xbar[, j]
+      dy <- ybar[, j] - fixed$mu[, j]
+      sum_MPb[, , j] <- sum_MPb[, , j] + sum_M[j] * tcrossprod(dx)
+      sum_MCP[, , j] <- sum_MCP[, , j] + sum_M[j] * tcrossprod(dy, dx)
+      sum_MP[, , j] <- sum_MP[, , j] + sum_M[j] * tcrossprod(dy)
+    }
+  }
 
   if (is.null(theta_prev)) {
     Abig <- array(0, dim = c(n, n, p, M))
@@ -208,10 +285,12 @@ M_var <- function(Ms, sum_MCP, sum_MP, sum_MPb, sum_Ms2, xbar, ybar,
   if (is.null(fixed$A)) {
     A <- array(0, dim = c(n, n * p, M))
     for (j in 1:M) {
-      Aj <- tryCatch(t(solve(sum_MPb[, , j], t(sum_MCP[, , j]))),
+      yx <- matrix(sum_MCP[, , j], n, n * p)
+      xx <- matrix(sum_MPb[, , j], n * p, n * p)
+      Aj <- tryCatch(t(solve(xx, t(yx))),
                      error = function(e) NULL)
       if (is.null(Aj) || any(is.nan(Aj) | is.infinite(Aj)))
-        Aj <- sum_MCP[, , j] %*% .ginv(sum_MPb[, , j])
+        Aj <- yx %*% .ginv(xx)
       Aj[!is.finite(Aj)] <- 0          # empty/degenerate regime -> zero coefficients
       A[, , j] <- Aj
     }
@@ -227,29 +306,30 @@ M_var <- function(Ms, sum_MCP, sum_MP, sum_MPb, sum_Ms2, xbar, ybar,
         }
         A_old <- matrix(theta_prev$A[, , , j], n, n * p)
         Q_old <- theta_prev$Q[, , j]
-        A[, , j] <- regularize_A(A[, , j], eigvals, sum_MPb[, , j],
-                                 sum_MCP[, , j], A_old, Q_old)
+        A[, , j] <- regularize_A(matrix(A[, , j], n), eigvals, sum_MPb[, , j],
+                                 matrix(sum_MCP[, , j], n), A_old, Q_old)
       }
     }
   } else {
     A <- fixed$A
+    dim(A) <- c(n, n * p, M)
   }
 
   if (is.null(fixed$Q)) {
     Q <- array(0, dim = c(n, n, M))
-    sum_M <- colSums(Ms[(p + 1):tt, ])
     for (j in 1:M) {
       if (!is.finite(sum_M[j]) || sum_M[j] <= 1e-12) { Q[, , j] <- diag(n); next }
-      Aj <- A[, , j]
-      Qj <- (sum_MP[, , j] - tcrossprod(sum_MCP[, , j], Aj) -
-               tcrossprod(Aj, sum_MCP[, , j]) +
+      Aj <- matrix(A[, , j], n)
+      yx <- matrix(sum_MCP[, , j], n)
+      Qj <- (sum_MP[, , j] - tcrossprod(yx, Aj) -
+               tcrossprod(Aj, yx) +
                Aj %*% sum_MPb[, , j] %*% t(Aj)) / sum_M[j]
       Q[, , j] <- 0.5 * (Qj + t(Qj))
     }
     for (j in 1:M) {
       eig <- eigen(Q[, , j], TRUE)
-      eigvals <- abs(eig$values)
-      lb <- 1e-8 * max(1, eigvals)
+      eigvals <- eig$values
+      lb <- 1e-8 * max(1, abs(eigvals))
       if (min(eigvals) < lb) {
         eigvals[eigvals < lb] <- lb
         Q[, , j] <- eig$vectors %*% (eigvals * t(eig$vectors))
@@ -261,7 +341,7 @@ M_var <- function(Ms, sum_MCP, sum_MP, sum_MPb, sum_Ms2, xbar, ybar,
 
   if (is.null(fixed$mu)) {
     mu <- matrix(0, n, M)
-    for (j in 1:M) mu[, j] <- ybar[, j] - A[, , j] %*% xbar[, j]
+    for (j in 1:M) mu[, j] <- ybar[, j] - matrix(A[, , j], n, n * p) %*% xbar[, j]
   } else {
     mu <- fixed$mu
   }
@@ -280,22 +360,51 @@ M_var <- function(Ms, sum_MCP, sum_MP, sum_MPb, sum_Ms2, xbar, ybar,
   list(mu = mu, A = A, Q = Q, Pi = Pi, Z = Z)
 }
 
-# Initialization: random-segment VAR fits clustered into M regimes, then one
-# M-step to assemble a starting theta. RNG-driven (rand_segments + clustering).
+# Cluster local VAR fits into M regimes, then assemble a starting theta.
 init_msvar <- function(y, M, p, minlen = NULL, maxlen = NULL,
                        nseg = 100L, minclustsize = 1L, cluster = c("mu", "A", "Q"),
-                       rmv_outliers = TRUE) {
+                       rmv_outliers = TRUE, init = "mvn",
+                       segments = c("random", "deterministic")) {
+  init <- match.arg(init, c("mvn", "conditional"))
+  method <- match.arg(segments)
   cluster <- match.arg(cluster, several.ok = TRUE)
   if (!is.matrix(y)) dim(y) <- c(length(y), 1)
   tt <- nrow(y)
   n <- ncol(y)
 
-  if (is.null(minlen)) minlen <- min(5 * n * p, tt)
+  if (!is.numeric(y) || n < 1L || any(!is.finite(y))) {
+    stop("MSVAR initialization requires finite numeric input.")
+  }
+  if (!.is_positive_intish_scalar(M) || M < 2L) {
+    stop("`M` must be an integer >= 2.")
+  }
+  if (!.is_positive_intish_scalar(p) || tt < p + 2) {
+    stop("MSVAR requires a positive integer `p` and at least p + 2 samples.")
+  }
+  if (!.is_positive_intish_scalar(nseg) || !.is_positive_intish_scalar(minclustsize)) {
+    stop("`nseg` and `minclustsize` must be positive integers.")
+  }
+  if (!isTRUE(rmv_outliers) && !isFALSE(rmv_outliers)) {
+    stop("`rmv_outliers` must be TRUE or FALSE.")
+  }
   if (is.null(maxlen)) maxlen <- tt
-  stopifnot((minlen > 0) && (minlen <= maxlen) && (maxlen <= nrow(y)))
+  if (!.is_positive_intish_scalar(maxlen) || maxlen > tt || maxlen <= p) {
+    stop("`maxlen` must be an integer greater than p and at most the trial length.")
+  }
+  if (is.null(minlen)) minlen <- min(5 * n * p, maxlen)
+  # A segment starting at the first row needs at least one target after lag p.
+  if (!.is_positive_intish_scalar(minlen) || minlen <= p || minlen > maxlen) {
+    stop("`minlen` must be an integer satisfying p < minlen <= maxlen.")
+  }
 
   nseg <- max(nseg, 2 * M)
-  segments <- rand_segments(tt, minlen, maxlen, nseg)
+  segments <- if (method == "random") {
+    rand_segments(tt, minlen, maxlen, nseg)
+  } else {
+    .msvar_grid(tt, minlen, maxlen, nseg)
+  }
+  nseg <- nrow(segments)
+  if (nseg < M) .msvar_no_segments("Fewer distinct windows than regimes.")
 
   mu <- A <- Q <- matrix(, nseg, n)
   mask <- seq(0, by = n, len = n) + (1:n)
@@ -303,7 +412,7 @@ init_msvar <- function(y, M, p, minlen = NULL, maxlen = NULL,
   for (k in 1:nseg) {
     idx <- segments[k, 1]:segments[k, 2]
     thetak <- fit_var(y, p, idx)$theta
-    if (rmv_outliers) stable[k] <- check_stable_var(thetak$A, 1)
+    if (rmv_outliers) stable[k] <- check_stable_var(thetak$A, p)
     mu[k, ] <- thetak$mu
     A[k, ] <- thetak$A[mask]
     Q[k, ] <- thetak$Q[mask]
@@ -315,15 +424,17 @@ init_msvar <- function(y, M, p, minlen = NULL, maxlen = NULL,
                  "\nConsider increasing 'minlen', decreasing 'M' or 'p',",
                  "or setting rmv_outliers = FALSE.")
     keep <- which(stable)
-    if (length(keep) < M) stop(err)
-    Amax <- apply(abs(A[keep, ]), 1, max)
+    if (length(keep) < M) .msvar_no_segments(err)
+    Amax <- apply(abs(A[keep, , drop = FALSE]), 1, max)
     keep <- keep[Amax <= 3 * median(Amax)]
-    if (length(keep) < M) stop(err)
-    Qmax <- apply(abs(Q[keep, ]), 1, max)
+    if (length(keep) < M) .msvar_no_segments(err)
+    Qmax <- apply(abs(Q[keep, , drop = FALSE]), 1, max)
     keep <- keep[Qmax <= 3 * median(Qmax)]
-    if (length(keep) < M) stop(err)
-    mu <- mu[keep, ]; A <- A[keep, ]; Q <- Q[keep, ]
-    segments <- segments[keep, ]
+    if (length(keep) < M) .msvar_no_segments(err)
+    mu <- mu[keep, , drop = FALSE]
+    A <- A[keep, , drop = FALSE]
+    Q <- Q[keep, , drop = FALSE]
+    segments <- segments[keep, , drop = FALSE]
   }
 
   xclust <- NULL
@@ -346,42 +457,30 @@ init_msvar <- function(y, M, p, minlen = NULL, maxlen = NULL,
   }
   if (!success) {
     warning("Could not obtain 'M' clusters with size at least 'minclustsize' ",
-            "by hierarchical clustering.")
+            "by hierarchical clustering. Using all M clusters without a size cutoff.")
+    # The indices from the last unsuccessful cut do not label this new cut.
     cluster <- cutree(dendro, M)
-    cluster[!is.element(cluster, idx)] <- NA
   }
 
-  segments <- segments[!is.na(cluster), ]
+  segments <- segments[!is.na(cluster), , drop = FALSE]
   cluster <- cluster[!is.na(cluster)]
   cluster <- match(cluster, unique(cluster))
   weights <- matrix(0, tt, M)
-  for (j in 1:M) {
-    idxj <- which(cluster == j)
-    idxt <- mapply(seq, from = segments[idxj, 1], to = segments[idxj, 2])
-    idxt <- factor(unlist(idxt), levels = 1:tt)
-    weights[, j] <- as.numeric(table(idxt))
+  for (j in seq_len(M)) {
+    # Each segment contributes one vote from its first through its last sample.
+    votes <- segments[cluster == j, , drop = FALSE]
+    weights[, j] <- cumsum(tabulate(votes[, 1L], tt) - tabulate(votes[, 2L] + 1L, tt))
   }
+  # A small symmetric count keeps every state reachable. It also gives
+  # uncovered samples a uniform distribution, including gaps between segments.
+  weights <- weights + 1e-6 / M
   weights <- weights / rowSums(weights)
-  weights[is.na(weights)] <- 0
-  wpos <- (rowSums(weights[1:(p + 1), ]) > 0)
-  if (!all(wpos)) {
-    t1 <- min(segments)
-    if (t1 > p + 10) {
-      weights[1:(p + 1), ] <- 1 / M
-    } else if (t1 > p) {
-      weights[1:t1, ] <- matrix(weights[t1, ], t1, M, byrow = TRUE)
-    } else {
-      zero <- which(!wpos)
-      wpos <- which(wpos)
-      weights[zero, ] <- matrix(colMeans(weights[wpos, , drop = FALSE]),
-                                length(zero), M, byrow = TRUE)
-    }
-  }
-
-  sum_Ms2 <- crossprod(weights[1:(tt - p), ], weights[(p + 1):tt, ])
+  t0 <- if (init == "conditional") p + 1L else 1L
+  sum_Ms2 <- crossprod(weights[t0:(tt - 1L), , drop = FALSE],
+                       weights[(t0 + 1L):tt, , drop = FALSE])
   xmat <- matrix(0, tt - p, n * p)
   for (k in 1:p) xmat[, ((k - 1) * n + 1):(k * n)] <- y[(p + 1 - k):(tt - k), ]
-  yy <- y[(p + 1):tt, ]
+  yy <- y[(p + 1):tt, , drop = FALSE]
   yty <- array(dim = c(n, n, M))
   xtx <- array(dim = c(n * p, n * p, M))
   ytx <- array(dim = c(n, n * p, M))
@@ -399,17 +498,16 @@ init_msvar <- function(y, M, p, minlen = NULL, maxlen = NULL,
   }
   theta <- M_var(Ms = weights, sum_MCP = ytx, sum_MP = yty,
                  sum_MPb = xtx, sum_Ms2 = sum_Ms2, xbar = xbar, ybar = ybar,
-                 fixed = NULL, init = "mvn", verbose = FALSE)
+                 fixed = NULL, init = init, verbose = FALSE)
   dim(theta$A) <- c(n, n, p, M)
   c(theta, list(weights = weights, clustsize = table(cluster)))
 }
 
 # E-step: Kim/Hamilton switching Kalman filter + smoother for one series.
-skfs_var <- function(y, M, p, theta, init) {
+skfs_var <- function(y, M, p, theta, init, smooth = TRUE) {
   tt <- nrow(y)
   n <- ncol(y)
   mu <- theta$mu; A <- theta$A; Q <- theta$Q; Pi <- theta$Pi; Z <- theta$Z
-  Zt <- t(Z)
 
   Mf <- matrix(0, tt, M)
   Ms <- matrix(0, tt, M)
@@ -424,53 +522,112 @@ skfs_var <- function(y, M, p, theta, init) {
 
   for (j in 1:M) {
     ej <- y[1:p, , drop = FALSE]
-    Lp[1:p, j] <- sqrt((2 * pi)^n) * exp(-0.5 * rowSums(ej^2))
+    Lp[1:p, j] <- -0.5 * rowSums(ej^2) - (n / 2) * log(2 * pi)
     ej <- y[(p + 1):tt, ] - matrix(mu[, j], tt - p, n, byrow = TRUE)
     for (k in 1:p) ej <- ej - tcrossprod(y[(p + 1 - k):(tt - k), ], A[, , k, j])
     ej <- ej %*% invSqrtQ[, , j]
-    Lp[(p + 1):tt, j] <- exp(-0.5 * rowSums(ej^2) + logDetInvSqrtQ[j])
+    Lp[(p + 1):tt, j] <- -0.5 * rowSums(ej^2) + logDetInvSqrtQ[j]
   }
 
+  # Normalize log forward messages at every time. A state with a very small
+  # posterior can become the most likely one later, even with Z = I.
   t0 <- switch(init, mvn = 1L, conditional = p + 1L)
-  Acc <- Pi * Lp[t0, ]
-  LL[t0] <- log(sum(Acc))
-  if (all(Acc == 0)) Acc <- rep(1, M)
-  Mf[t0, ] <- Acc / sum(Acc)
-
-  for (t in (t0 + 1):tt) {
-    Acc <- Lp[t, ] * (Zt %*% Mf[t - 1, ])
-    LL[t] <- log(sum(Acc))
-    if (all(Acc == 0)) Acc <- rep(1, M)
-    Mf[t, ] <- Acc / sum(Acc)
+  logZ <- log(Z)
+  # Remove common emission offsets first so extreme observations do not
+  # round away differences in predicted state probabilities.
+  offset <- Lp[, 1L]
+  for (j in 2:M) offset <- pmax.int(offset, Lp[, j])
+  if (any(!is.finite(offset))) stop("Non-finite MSVAR emission density.")
+  emissions <- Lp - offset
+  acc <- log(Pi) + emissions[t0, ]
+  peak <- max(acc)
+  if (!is.finite(peak)) stop("MSVAR has no finite predictive log-density.")
+  adjust <- log(sum(exp(acc - peak)))
+  LL[t0] <- offset[t0] + (peak + adjust)
+  Mf[t0, ] <- (acc - peak) - adjust
+  if (M == 2L) {
+    # Two log-sums per step, retaining exact zeros as -Inf.
+    for (i in (t0 + 1L):tt) {
+      a <- Mf[i - 1L, 1L] + logZ[1L, ]
+      b <- Mf[i - 1L, 2L] + logZ[2L, ]
+      top <- c(max(a[1L], b[1L]), max(a[2L], b[2L]))
+      gap <- abs(a - b)
+      gap[is.nan(gap)] <- Inf  # both paths into this state are impossible
+      acc <- top + log1p(exp(-gap)) + emissions[i, ]
+      peak <- max(acc)
+      if (!is.finite(peak)) stop("MSVAR has no finite predictive log-density.")
+      adjust <- log(sum(exp(acc - peak)))
+      LL[i] <- offset[i] + (peak + adjust)
+      Mf[i, ] <- (acc - peak) - adjust
+    }
+  } else {
+    for (i in (t0 + 1L):tt) {
+      for (j in seq_len(M)) {
+        paths <- Mf[i - 1L, ] + logZ[, j]
+        peak <- max(paths)
+        acc[j] <- if (is.finite(peak)) {
+          emissions[i, j] + peak + log(sum(exp(paths - peak)))
+        } else -Inf
+      }
+      peak <- max(acc)
+      if (!is.finite(peak)) stop("MSVAR has no finite predictive log-density.")
+      adjust <- log(sum(exp(acc - peak)))
+      LL[i] <- offset[i] + (peak + adjust)
+      Mf[i, ] <- (acc - peak) - adjust
+    }
   }
+  if (!smooth) return(list(LL = sum(LL)))
 
-  test <- is.infinite(LL)
-  if (all(test)) LL <- -Inf else if (any(test)) LL[test] <- min(LL[!test])
-
-  Ms[tt, ] <- Mf[tt, ]
-  for (t in (tt - 1):t0) {
-    U <- Mf[t, ] * Z
-    U <- U / rep(colSums(U), each = M)
-    U[is.nan(U)] <- 0
-    Ms2 <- U * rep(Ms[t + 1, ], each = M)
-    if (all(Ms2 == 0)) Ms2 <- matrix(1 / M^2, M, M)
-    Ms2 <- Ms2 / sum(Ms2)
-    sum_Ms2 <- sum_Ms2 + Ms2
-    Ms[t, ] <- rowSums(Ms2)
+  # P(S_t = i | S_{t+1} = j, y_{1:t}) from log forward messages. Normalize
+  # before exponentiating. No posterior mass goes to an unreachable state.
+  prev <- t0:(tt - 1L)
+  next_t <- prev + 1L
+  Ms[tt, ] <- exp(Mf[tt, ])
+  if (M == 2L) {
+    # Vectorize the two conditional distributions across time.
+    diff_f <- Mf[prev, 1L] - Mf[prev, 2L]
+    odds1 <- diff_f + (logZ[1L, 1L] - logZ[2L, 1L])
+    odds2 <- diff_f + (logZ[1L, 2L] - logZ[2L, 2L])
+    odds1[is.nan(odds1)] <- 0
+    odds2[is.nan(odds2)] <- 0
+    b11 <- stats::plogis(odds1)
+    b21 <- stats::plogis(-odds1)
+    b12 <- stats::plogis(odds2)
+    b22 <- stats::plogis(-odds2)
+    for (k in rev(seq_along(prev))) {
+      i <- prev[k]
+      Ms[i, 1L] <- b11[k] * Ms[i + 1L, 1L] + b12[k] * Ms[i + 1L, 2L]
+      Ms[i, 2L] <- b21[k] * Ms[i + 1L, 1L] + b22[k] * Ms[i + 1L, 2L]
+    }
+    sum_Ms2[, 1L] <- crossprod(cbind(b11, b21), Ms[next_t, 1L])
+    sum_Ms2[, 2L] <- crossprod(cbind(b12, b22), Ms[next_t, 2L])
+  } else {
+    for (i in rev(prev)) {
+      joint <- Mf[i, ] + logZ
+      for (j in seq_len(M)) {
+        peak <- max(joint[, j])
+        if (is.finite(peak)) {
+          w <- exp(joint[, j] - peak)
+          joint[, j] <- (w / sum(w)) * Ms[i + 1L, j]
+        } else joint[, j] <- 0
+      }
+      sum_Ms2 <- sum_Ms2 + joint
+      Ms[i, ] <- rowSums(joint)
+    }
   }
 
   list(Ms = Ms, LL = sum(LL), sum_Ms2 = sum_Ms2, Lp = Lp)
 }
 
-# Viterbi decode of the most-likely regime path. Runs in LOG space (max-sum) so
-# it does not underflow for long trials; inputs are the raw initial probs Pi,
-# per-time per-regime emission densities Lp, and transition matrix Z (as supplied
-# by skfs_var), logged internally.
-Viterbi <- function(Pi, Lp, Z) {
-  T <- nrow(Lp)
+# Decode the modeled time points using log-emissions from skfs_var.
+# In conditional mode the first p observations are only lagged inputs.
+Viterbi <- function(Pi, Lp, Z, t0 = 1L) {
+  lLp <- Lp[t0:nrow(Lp), , drop = FALSE]
+  T <- nrow(lLp)
   M <- ncol(Lp)
+  lLp <- lLp - apply(lLp, 1L, max)
   logsafe <- function(v) { r <- suppressWarnings(log(v)); r[!is.finite(r)] <- -Inf; r }
-  lPi <- logsafe(Pi); lZ <- logsafe(Z); lLp <- logsafe(Lp)
+  lPi <- logsafe(Pi); lZ <- logsafe(Z)
   delta <- matrix(-Inf, T, M)
   psi <- matrix(1L, T, M)
   delta[1, ] <- lPi + lLp[1, ]
@@ -488,7 +645,7 @@ Viterbi <- function(Pi, Lp, Z) {
   states <- integer(T)
   states[T] <- which.max(delta[T, ])
   if (T >= 2) for (t in (T - 1):1) states[t] <- psi[t + 1, states[t + 1]]
-  states
+  c(rep.int(NA_integer_, t0 - 1L), states)
 }
 
 # Single-series MSVAR EM. Returns the best-LL iterate's parameters, smoothed
@@ -522,9 +679,9 @@ fit_msvar <- function(y, M, p = 1, theta = NULL, control = list()) {
     args <- c("minlen", "maxlen", "nseg", "minclustsize", "cluster", "rmv_outliers")
     args <- intersect(args, names(control))
     theta <- if (length(args) == 0) {
-      init_msvar(y, M, p, rmv_outliers = FALSE)
+      init_msvar(y, M, p, rmv_outliers = FALSE, init = init)
     } else {
-      do.call(init_msvar, c(list(y = y, M = M, p = p), control[args]))
+      do.call(init_msvar, c(list(y = y, M = M, p = p, init = init), control[args]))
     }
   }
   parnames <- intersect(parnames, names(fixed))
@@ -549,9 +706,9 @@ fit_msvar <- function(y, M, p = 1, theta = NULL, control = list()) {
       Lp <- filtsmooth$Lp
     }
 
-    progress <- (LL - LL_prev) >= tol * abs(LL_prev)
+    progress <- it == 1L || tol == 0 || (LL - LL_prev) >= tol * abs(LL_prev)
     LLflag <- ifelse(progress, 0, LLflag + 1)
-    if (LLflag == 5) break
+    if (LLflag == 5 || it == maxit) break
 
     sum_Ms <- colSums(Ms[(p + 1):tt, ])
     # Floor the responsibility totals so an empty/collapsed regime (sum_Ms[j] ~ 0)
@@ -580,7 +737,7 @@ fit_msvar <- function(y, M, p = 1, theta = NULL, control = list()) {
   if (is.null(Ms_best)) Ms_best <- Ms
   if (is.null(Lp)) Lp <- skfs_var(y, M, p, theta_best, init)$Lp
   dim(theta_best$A) <- c(n, n, p, M)
-  x <- Viterbi(theta_best$Pi, Lp, theta_best$Z)
+  x <- Viterbi(theta_best$Pi, Lp, theta_best$Z, if (init == "conditional") p + 1L else 1L)
   out <- list(theta = theta_best, x = x, Ms = Ms_best, LL = LL_best, iters = it)
   attr(out, "model") <- "msvar"
   attr(out, "length") <- tt
@@ -589,7 +746,7 @@ fit_msvar <- function(y, M, p = 1, theta = NULL, control = list()) {
 
 # Multi-series MSVAR EM with a shared model across trials (sequential E-step).
 fit_msvar_multi <- function(y, M, p, theta, control = list(),
-                            center = TRUE, scale = TRUE) {
+                            center = TRUE, scale = TRUE, decode = TRUE) {
   stopifnot(is.numeric(y) || is.list(y))
   if (is.list(y)) {
     test <- sapply(y, is.vector) | sapply(y, is.matrix)
@@ -615,8 +772,9 @@ fit_msvar_multi <- function(y, M, p, theta, control = list(),
   nvars <- NCOL(y[[1]])
   nvols <- sapply(y, NROW)
 
-  if (center) for (i in 1:nsubs) y[[i]] <- sweep(y[[i]], 2, colMeans(y[[i]]), "-")
-  if (scale)  for (i in 1:nsubs) y[[i]] <- sweep(y[[i]], 2, sqrt(colMeans(y[[i]]^2)), "/")
+  if (center || scale) {
+    y <- lapply(y, .msvar_scale_trial, center = center, scale = scale)
+  }
 
   con <- list(maxit = 1000L, tol = 1e-6, verbose = FALSE, fixed = NULL, init = "mvn")
   idx <- intersect(names(control), names(con))
@@ -636,6 +794,7 @@ fit_msvar_multi <- function(y, M, p, theta, control = list(),
   parnames <- intersect(c("A", "Q", "mu", "Pi", "Z"), names(fixed))
   if (length(parnames) > 0) theta[parnames] <- fixed[parnames]
   thetabest <- theta
+  best_iteration <- 0L
   Msbest <- NULL; LLsubbest <- LLsub; Lp <- NULL
 
   LLflag <- 0L
@@ -656,10 +815,12 @@ fit_msvar_multi <- function(y, M, p, theta, control = list(),
 
     if (LL > LLbest) {
       LLsubbest <- LLsub; LLbest <- LL; thetabest <- theta
-      Msbest <- Ms; Lp <- lapply(filtsmooth, "[[", "Lp")
+      best_iteration <- it
+      Msbest <- Ms
+      if (decode) Lp <- lapply(filtsmooth, "[[", "Lp")
     }
 
-    progress <- (LL - LLprev) >= tol * abs(LLprev)
+    progress <- it == 1L || tol == 0 || (LL - LLprev) >= tol * abs(LLprev)
     LLflag <- ifelse(progress, 0, LLflag + 1)
     if (LLflag == 5 || it == maxit) break
 
@@ -714,8 +875,8 @@ fit_msvar_multi <- function(y, M, p, theta, control = list(),
 
     if (singlePiZ) { Pi <- Pi / sum(Pi); Z <- Z / rowSums(Z) }
     Z[is.nan(Z)] <- 1 / M
-    theta$Pi <- Pi
-    theta$Z <- Z
+    if (is.null(fixed$Pi)) theta$Pi <- Pi
+    if (is.null(fixed$Z)) theta$Z <- Z
   }
 
   if (is.null(Msbest)) Msbest <- Ms
@@ -724,68 +885,162 @@ fit_msvar_multi <- function(y, M, p, theta, control = list(),
     for (i in 1:nsubs) {
       if (singlePiZ) { Pi <- thetabest$Pi; Z <- thetabest$Z }
       else { Pi <- thetabest$Pi[, i]; Z <- thetabest$Z[, , i] }
-      x[[i]] <- Viterbi(Pi, Lp[[i]], Z)
+      x[[i]] <- Viterbi(Pi, Lp[[i]], Z, t0)
     }
   }
   out <- list(theta = thetabest, x = x, Ms = Msbest, LL = LLbest,
-              LLsub = LLsubbest, iters = it)
+              LLsub = LLsubbest, iters = it, best_iteration = best_iteration)
   attr(out, "model") <- "msvar"
   attr(out, "length") <- nvols
   out
 }
 
-# Per-class trainer: per-trial MSVAR fits -> k-means cluster the AR matrices to
-# seed a shared theta0 -> fit one group MSVAR across the class's trials.
-.train_msvar <- function(train_data, M, p, control, update_fit0 = TRUE) {
-  train_data <- lapply(train_data, as.matrix)
-  n_channels <- ncol(train_data[[1]])
-  ni <- length(train_data)
+# No lag or transition can cross a trial boundary. Each row represents
+# one modeled sample paired with its own within-trial history.
+.msvar_design <- function(y, p) {
+  rows <- vapply(y, nrow, integer(1)) - p
+  history <- lapply(y, function(z) {
+    i <- (p + 1L):nrow(z)
+    do.call(cbind, lapply(seq_len(p), function(l) z[i - l, , drop = FALSE]))
+  })
+  target <- lapply(y, function(z) z[-seq_len(p), , drop = FALSE])
+  list(X = do.call(rbind, history), Y = do.call(rbind, target), rows = rows)
+}
 
-  fit0 <- lapply(train_data, fit_msvar, M = M, p = p, control = control)
-  A_tmp <- unlist(lapply(fit0, function(z) z$theta$A))
-  dim(A_tmp) <- c(n_channels, n_channels, p, M * ni)
-  Q_tmp <- unlist(lapply(fit0, function(z) z$theta$Q))
-  dim(Q_tmp) <- c(n_channels, n_channels, M * ni)
-  mu_tmp <- unlist(lapply(fit0, function(z) z$theta$mu))
-  dim(mu_tmp) <- c(n_channels, M * ni)
-
-  # Defensive sanitize: a near-degenerate trial could still yield non-finite AR
-  # estimates; replace them so the k-means seeding never sees Inf/NaN.
-  A_tmp[!is.finite(A_tmp)] <- 0
-  Q_tmp[!is.finite(Q_tmp)] <- 0
-  mu_tmp[!is.finite(mu_tmp)] <- 0
-  A_reshaped <- matrix(A_tmp, nrow = n_channels * n_channels * p, ncol = M * ni)
-  # If clustering is infeasible (too few distinct points), seed clusters cyclically.
-  km <- tryCatch(kmeans(t(A_reshaped), centers = M),
-                 error = function(e) list(cluster = rep_len(seq_len(M), M * ni)))
-
-  A_clustered <- array(0, c(n_channels, n_channels, p, M))
-  Q_clustered <- array(0, c(n_channels, n_channels, M))
-  mu_clustered <- matrix(0, n_channels, M)
-  for (m in 1:M) {
-    ci <- which(km$cluster == m)
-    if (!length(ci)) ci <- seq_len(M * ni)        # never average an empty cluster
-    A_clustered[, , , m] <- apply(A_tmp[, , , ci, drop = FALSE], c(1, 2, 3), mean)
-    Qm <- apply(Q_tmp[, , ci, drop = FALSE], c(1, 2), mean)
-    Qm <- (Qm + t(Qm)) / 2
-    eg <- eigen(Qm, symmetric = TRUE)
-    Qm <- eg$vectors %*% (pmax(eg$values, 1e-8) * t(eg$vectors))   # keep SPD for chol()
-    Q_clustered[, , m] <- (Qm + t(Qm)) / 2
-    mu_clustered[, m] <- rowMeans(mu_tmp[, ci, drop = FALSE])
+# Fit from pooled, weighted observations. An almost empty regime in one
+# trial must not receive the same weight as a well-estimated regime.
+.msvar_group_start <- function(design, weights, p, init) {
+  X <- design$X
+  Y <- design$Y
+  n <- ncol(Y)
+  M <- ncol(weights[[1L]])
+  first <- if (init == "conditional") p + 1L else 1L
+  Pi <- numeric(M)
+  counts <- matrix(0, M, M)
+  for (w in weights) {
+    Pi <- Pi + w[first, ]
+    i <- first:(nrow(w) - 1L)
+    counts <- counts + crossprod(w[i, , drop = FALSE], w[i + 1L, , drop = FALSE])
   }
+  prob <- do.call(rbind, lapply(weights, function(w) w[-seq_len(p), , drop = FALSE]))
+  mass <- colSums(prob)
+  if (any(mass <= 0)) stop("An MSVAR starting regime has no observations.")
+  xbar <- sweep(crossprod(X, prob), 2L, mass, "/")
+  ybar <- sweep(crossprod(Y, prob), 2L, mass, "/")
+  xx <- array(0, c(n * p, n * p, M))
+  yx <- array(0, c(n, n * p, M))
+  yy <- array(0, c(n, n, M))
+  for (j in seq_len(M)) {
+    root <- sqrt(prob[, j])
+    xj <- sweep(X, 2L, xbar[, j], "-") * root
+    yj <- sweep(Y, 2L, ybar[, j], "-") * root
+    xx[, , j] <- crossprod(xj)
+    yx[, , j] <- crossprod(yj, xj)
+    yy[, , j] <- crossprod(yj)
+  }
+  # M_var uses the total mass in rows p+1 onward. Initial probabilities
+  # and transition counts are aggregated separately at trial boundaries.
+  totals <- matrix(0, p + 2L, M)
+  totals[p + 1L, ] <- mass
+  theta <- M_var(totals, yx, yy, xx, counts, xbar, ybar,
+                 fixed = NULL, init = init, verbose = FALSE)
+  theta$Pi <- Pi / sum(Pi)
+  theta
+}
 
-  if (update_fit0) {
-    con2 <- control
-    con2$fixed <- list(A = A_clustered, Q = Q_clustered, mu = mu_clustered)
-    fit0b <- lapply(train_data, fit_msvar, M = M, p = p, control = con2)
-    Pi_tmp <- rowMeans(sapply(fit0b, function(z) z$theta$Pi))
-    Z_tmp <- matrix(apply(sapply(fit0b, function(z) as.vector(z$theta$Z)), 1, mean), M, M)
+# Share a quantile boundary across tied observations. Assigning tied powers
+# in row order would make the state weights depend on the order of trials.
+.msvar_power_groups <- function(energy, M) {
+  N <- length(energy)
+  ord <- order(energy)
+  bins <- 1L + floor((seq_len(N) - 1L) * M / N)
+  w <- diag(M)[bins, , drop = FALSE]
+  if (anyDuplicated(energy)) {
+    runs <- rle(energy[ord])$lengths
+    last <- cumsum(runs)
+    first <- last - runs + 1L
+    for (i in which(bins[first] != bins[last])) {
+      ix <- first[i]:last[i]
+      w[ix, ] <- rep(colMeans(w[ix, , drop = FALSE]), each = length(ix))
+    }
+  }
+  w[ord, ] <- w
+  (w + 1 / N) / (1 + M / N)
+}
+
+# Start with a shared VAR, then split by quantiles of whitened residual power.
+# A symmetric count of one observation per regime keeps all states reachable.
+.msvar_energy_weights <- function(design, M, p) {
+  residuals <- stats::lm.fit(cbind(1, design$X), design$Y)$residuals
+  residuals <- as.matrix(residuals)
+  ev <- eigen(crossprod(residuals), symmetric = TRUE)
+  keep <- ev$values > max(ev$values) * sqrt(.Machine$double.eps)
+  energy <- if (any(keep) && sum(ev$values) > .Machine$double.eps * sum(design$Y^2)) {
+    whitened <- sweep(residuals %*% ev$vectors[, keep, drop = FALSE],
+                      2L, sqrt(ev$values[keep]), "/")
+    rowSums(whitened^2)
+  } else numeric(nrow(residuals))
+  w <- .msvar_power_groups(energy, M)
+  ends <- cumsum(design$rows)
+  lapply(seq_along(ends), function(i) {
+    ix <- (ends[i] - design$rows[i] + 1L):ends[i]
+    rbind(matrix(1 / M, p, M), w[ix, , drop = FALSE])
+  })
+}
+
+# Local labels are arbitrary. Order by innovation variance, with deterministic
+# tie breaks from the remaining emission parameters. Permute every weight
+# column consistently before pooling observations across the class.
+.msvar_align <- function(local) {
+  M <- ncol(local$weights)
+  power <- vapply(seq_len(M), function(j) {
+    sum(diag(matrix(local$Q[, , j], nrow(local$Q))))
+  }, numeric(1))
+  keys <- rbind(power, local$mu, matrix(local$A, ncol = M), matrix(local$Q, ncol = M))
+  ord <- do.call(order, unname(as.list(as.data.frame(t(keys)))))
+  local$weights[, ord, drop = FALSE]
+}
+
+.train_msvar <- function(train_data, M, p, control) {
+  design <- .msvar_design(train_data, p)
+  opts <- control[intersect(names(control), c("minlen", "maxlen", "nseg", "segments",
+                                              "minclustsize", "cluster", "rmv_outliers"))]
+  if (is.null(opts$rmv_outliers)) opts$rmv_outliers <- FALSE
+  # Only an infeasible set of windows disables this start. Invalid arguments
+  # and other errors should still reach the caller.
+  segment <- tryCatch(lapply(train_data, function(y) {
+    local <- do.call(init_msvar, c(list(y = y, M = M, p = p, init = control$init), opts))
+    .msvar_align(local)
+  }), msvar_no_segments = identity)
+  starts <- list(energy = .msvar_energy_weights(design, M, p))
+  failures <- character()
+  if (inherits(segment, "msvar_no_segments")) {
+    failures <- c(segment = conditionMessage(segment))
   } else {
-    Pi_tmp <- rep(1 / M, M)
-    Z_tmp <- matrix(1 / M, M, M)
+    starts$segment <- segment
   }
-
-  theta0 <- list(A = A_clustered, Q = Q_clustered, mu = mu_clustered,
-                 Pi = Pi_tmp, Z = Z_tmp)
-  fit_msvar_multi(train_data, M, p, theta0, control = control)
+  # Both starts have the same iteration budget. Only training likelihood
+  # determines which parameter set is returned for each class.
+  likelihood <- stats::setNames(numeric(length(starts)), names(starts))
+  best <- NULL
+  for (name in names(starts)) {
+    theta <- .msvar_group_start(design, starts[[name]], p, control$init)
+    candidate <- fit_msvar_multi(train_data, M, p, theta, control = control,
+                                 center = FALSE, scale = FALSE, decode = FALSE)
+    likelihood[name] <- candidate$LL
+    if (!is.finite(candidate$LL)) {
+      failures[name] <- "Non-finite training log-likelihood."
+      next
+    }
+    if (is.null(best) || candidate$LL > best$LL) {
+      best <- candidate
+      selected <- name
+    }
+  }
+  if (is.null(best)) stop("No MSVAR start produced a finite training log-likelihood.")
+  mass <- Reduce("+", lapply(best$Ms, function(w) colSums(w[-seq_len(p), , drop = FALSE])))
+  list(theta = best$theta,
+       diagnostics = list(loglik = likelihood, selected = selected,
+                          iterations = best$iters, best_iteration = best$best_iteration,
+                          failures = failures, occupancy = mass / sum(mass)))
 }

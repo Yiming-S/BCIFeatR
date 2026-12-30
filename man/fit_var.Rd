@@ -24,8 +24,8 @@ Returns \code{NULL} when the usable target set is empty.
 \description{
 Ordinary-least-squares VAR(p) estimate of the stacked coefficient matrix,
 innovation covariance, and mean of a multivariate series, with a
-pseudo-inverse fallback for rank-deficient designs and an eigenvalue floor on
-the innovation covariance.
+pseudo-inverse fallback for rank-deficient designs and a scale-relative
+eigenvalue floor on the innovation covariance.
 }
 \examples{
 set.seed(1)

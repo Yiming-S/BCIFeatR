@@ -10,12 +10,15 @@ msvar_train(
   M = 2L,
   p = 1L,
   control = list(maxit = 10L, tol = 1e-05, init = "conditional"),
-  seed = NULL
+  seed = NULL,
+  normalization = c("trial", "training")
 )
 }
 \arguments{
-\item{x}{List of trial matrices (\verb{samples x channels}). For best results pass
-low-dimensional, e.g. CSP-projected, trials.}
+\item{x}{List of trial matrices (\verb{samples x channels}). Each trial needs
+at least \code{p + 2} samples and one nonconstant channel. Each channel is
+centered per trial before fitting and scoring. Channels
+constant in every training trial are excluded from both steps.}
 
 \item{y}{Class labels aligned with \code{x}.}
 
@@ -24,22 +27,36 @@ low-dimensional, e.g. CSP-projected, trials.}
 \item{p}{VAR order.}
 
 \item{control}{MSVAR EM control list (\code{maxit}, \code{tol}, \code{init}, plus optional
-\code{init_msvar} keys such as \code{nseg}). Defaults to a light fit; the original
-pipeline used \code{maxit = 1}.}
+\code{init_msvar} keys such as \code{nseg}). The iteration limit applies to each start.
+Set \code{tol = 0} to use the full budget. By default \code{segments = "deterministic"}
+places windows of several lengths at evenly spaced positions within each
+trial. Set \code{segments = "random"} for the previous random sampling.}
 
-\item{seed}{Optional integer; when supplied, \code{set.seed(seed)} is called before
-the RNG-based initialization/k-means so training is reproducible.}
+\item{seed}{Optional integer used only with \code{control$segments = "random"}.
+The default fit does not use or reset the random number generator.}
+
+\item{normalization}{\code{"trial"} (default) divides by each trial's per-channel RMS,
+as in 0.3.5. This removes channel power differences between trials.
+\code{"training"} uses one RMS per channel pooled over all training classes
+and saved for prediction, retaining relative power across trials.}
 }
 \value{
 An object of class \code{"msvar"}: a list with \code{classes}, per-class
-\code{models} (each a theta list), and \code{M}/\code{p}/\code{control}.
+\code{models} (each a theta list), \code{M}/\code{p}/\code{control}, the input channel
+\code{schema}, retained \code{active_channels} (\code{NULL} for all channels), and
+\code{diagnostics} giving training log-likelihoods, selected start, iteration
+count and regime occupancies for each class. A start without enough
+usable segments is marked as unavailable with a reason in \code{failures}.
 }
 \description{
 Fits one MSVAR (M regimes, order p) per class from that class's trials. A new
 trial is later assigned (by \code{\link[=msvar_predict]{msvar_predict()}}) to the class whose model gives
-the highest whole-trial log-likelihood. This reproduces the original
-CSP -> MSVAR motor-imagery pipeline, with spatial filtering left to the
-feature dispatcher (e.g. fit CSP/FBCSP first, then pass the projected trials).
+the highest whole-trial log-likelihood. Each class fit compares two starts,
+pooled innovation power and aligned trial segments. Both are fitted by EM
+using the same iteration limit. Selection uses the class training likelihood.
+Use \code{\link[=csp_msvar_train]{csp_msvar_train()}} to learn a CSP projection and retain relative
+component power by default. For already projected trials, use
+\code{normalization = "training"} to retain relative power.
 }
 \examples{
 \donttest{

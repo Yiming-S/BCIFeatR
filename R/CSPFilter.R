@@ -7,7 +7,9 @@
 #'
 #' @param x List of trial matrices (samples x channels).
 #' @param labels Class labels for each trial.
-#' @param ncomps Number of components kept per class pair.
+#' @param ncomps Number of components kept per class pair, capped at the
+#'   smallest rank of the pooled class-pair scatter matrices. Directions with
+#'   zero variance in both classes are excluded before estimating filters.
 #' @param mean_type Class covariance mean type: `euclidean` or `riemannian`.
 #' @param max_iterations Maximum iterations for Riemannian mean.
 #' @param epsilon Numerical floor for Riemannian computations.
@@ -29,60 +31,80 @@ multiclass_csp <- function(x, labels,
                            epsilon = 1e-6,
                            metric = c("euclid", "logeuclid", "riemann")) {
   metric <- match.arg(metric)
-  stopifnot(is.list(x))
-  stopifnot(length(x) == length(labels))
+  if (!is.list(x) || !length(x) || length(x) != length(labels) ||
+      anyNA(labels) || length(unique(labels)) < 2L) {
+    stop("CSP requires one non-missing label per trial and at least two classes.")
+  }
+  if (!.is_positive_intish_scalar(ncomps)) {
+    stop("`ncomps` must be a positive integer.")
+  }
   labels <- as.integer(factor(labels))
   nclass <- length(unique(labels))
-  ntrials <- length(labels)
-  nchans <- sapply(x, ncol)
+  nchans <- vapply(x, ncol, integer(1))
   if (any(nchans != nchans[1])) {
     stop("All matrices in 'x' must have the same number of columns (channels).")
   }
-  nchans <- nchans[1]
-  ncomps <- min(ncomps, nchans)
+  nchans <- nchans[[1L]]
   x <- lapply(x, scale, center = TRUE, scale = FALSE)
-  calc_mean <- function(data_idx) {
-    if (mean_type == "riemannian") {
-      cov_matrices <- lapply(x[data_idx], crossprod)
-      riemannian_mean(
-        array(unlist(cov_matrices),
-              dim = c(nchans, nchans, length(cov_matrices))),
-        max_iterations = max_iterations,
-        epsilon = epsilon,
-        metric = metric
-      )
-    } else if (mean_type == "euclidean") {
-      sum_matrix <- matrix(0, nchans, nchans)
-      for (i in data_idx) {
-        sum_matrix <- sum_matrix + crossprod(x[[i]])
-      }
-      sum_matrix / length(data_idx)
+  mean_type <- match.arg(mean_type, c("euclidean", "riemannian"))
+  # Determine support from the original data. An eigenvalue floor in a
+  # Riemannian mean could otherwise give a flat electrode artificial power.
+  classes <- lapply(seq_len(nclass), function(i) {
+    idx <- which(labels == i)
+    if (mean_type == "riemannian" && metric != "euclid") {
+      covs <- lapply(x[idx], crossprod)
+      scatter <- Reduce(`+`, covs) / length(idx)
+      center <- riemannian_mean(array(unlist(covs), c(nchans, nchans, length(idx))),
+                                max_iterations = max_iterations, epsilon = epsilon,
+                                metric = metric)
     } else {
-      stop("Invalid mean_type. Use 'riemannian' or 'euclidean'.")
+      # Accumulate without retaining one channels-by-channels matrix per trial.
+      scatter <- matrix(0, nchans, nchans)
+      for (j in idx) scatter <- scatter + crossprod(x[[j]])
+      center <- scatter <- scatter / length(idx)
     }
-  }
+    list(scatter = scatter, center = center)
+  })
   pairs <- combn(nclass, 2)
   npairs <- ncol(pairs)
+  # Keep the original coordinate system in full rank. Otherwise work only
+  # in the range of C1 + C2 and map the resulting filters back to electrodes.
+  bases <- lapply(seq_len(npairs), function(k) {
+    pooled <- classes[[pairs[1, k]]]$scatter + classes[[pairs[2, k]]]$scatter
+    e <- eigen(pooled, symmetric = TRUE)
+    keep <- e$values > max(e$values) * nchans * .Machine$double.eps
+    if (!any(keep)) stop("CSP requires nonzero variance in each class pair.")
+    if (!all(keep)) e$vectors[, keep, drop = FALSE] else NULL
+  })
+  ncomps <- min(ncomps, vapply(bases, function(B) {
+    if (is.null(B)) nchans else ncol(B)
+  }, integer(1)))
   spatial_filters <- array(dim = c(nchans, ncomps, npairs))
   var_ratio <- matrix(NA, ncomps, npairs)
   # Solve each OvO generalized eigenproblem via Cholesky whitening of cov2:
   # cov1 v = lambda cov2 v   ⇔   (U')^{-1} cov1 U^{-1} w = lambda w, v = U^{-1} w
   # where U is upper-tri with U'U = cov2. Avoids geigen() which is notably
   # slower on moderate p and drags in a heavy dependency on the CSP hot path.
-  # Each class mean covariance is reused across every OvO pair containing that
-  # class, so compute it once per class instead of (nclass-1) times.
-  class_means <- lapply(seq_len(nclass), function(c) calc_mean(which(labels == c)))
-  for (k in 1:npairs) {
+  for (k in seq_len(npairs)) {
     i1 <- pairs[1, k]
     i2 <- pairs[2, k]
-    cov1 <- class_means[[i1]]
-    cov2 <- class_means[[i2]]
+    cov1 <- classes[[i1]]$center
+    cov2 <- classes[[i2]]$center
+    B <- bases[[k]]
+    if (!is.null(B)) {
+      cov1 <- crossprod(B, cov1) %*% B
+      cov2 <- crossprod(B, cov2) %*% B
+    }
     C1 <- (cov1 + t(cov1)) / 2
     C2 <- (cov2 + t(cov2)) / 2
-    U <- tryCatch(chol(C2), error = function(e) {
-      diag(C2) <- diag(C2) + epsilon * max(1, mean(diag(C2)))
-      chol(C2)
-    })
+    U <- tryCatch(chol(C2), error = function(e) NULL)
+    if (is.null(U) || min(diag(U))^2 <= max(diag(C2)) * nrow(C2) * .Machine$double.eps) {
+      # One class alone can still be singular. Scale the ridge to the data.
+      ridge <- epsilon * mean(diag(C1 + C2))
+      diag(C1) <- diag(C1) + ridge
+      diag(C2) <- diag(C2) + ridge
+      U <- chol(C2)
+    }
     invU <- backsolve(U, diag(nrow(U)))
     M <- crossprod(invU, C1) %*% invU
     M <- (M + t(M)) / 2
@@ -92,7 +114,8 @@ multiclass_csp <- function(x, labels,
     abs_vals <- pmax(abs(vals), 1e-12)
     ordv <- pmax(abs_vals, 1 / abs_vals)
     idx <- order(ordv, decreasing = TRUE)[seq_len(ncomps)]
-    spatial_filters[, , k] <- invU %*% eig$vectors[, idx, drop = FALSE]
+    W <- invU %*% eig$vectors[, idx, drop = FALSE]
+    spatial_filters[, , k] <- if (is.null(B)) W else B %*% W
     var_ratio[, k] <- vals[idx]
   }
   # Concatenate pair-specific filters into a single projection matrix.
@@ -128,7 +151,7 @@ apply_csp_filters <- function(data, filters) {
 extract_logvar_features <- function(filtered_data) {
   features <- lapply(filtered_data, function(trial_matrix) {
     if (is.complex(trial_matrix)) trial_matrix <- Mod(trial_matrix)
-    log(pmax(.col_vars(trial_matrix), 1e-16))
+    .log_power(.col_vars(trial_matrix))
   })
   do.call(rbind, features)
 }
@@ -141,14 +164,21 @@ extract_logvar_features <- function(filtered_data) {
 #' @param channels Optional subset of channels.
 #' @param csp_type One of `FBCSP` or `FBCSSP`.
 #' @param frequency_bands List of band ranges.
-#' @param ncomps Components per stage.
+#' @param ncomps A positive component count per stage, or for FBCSSP a pair
+#'   giving the per-band count followed by the second-stage count.
 #' @return List with projected training patterns and trained filters.
 #' @export
 prepare_csp_filters <- function(data_train, labels_train,
                                 fs, channels, csp_type,
                                 frequency_bands = list(c(8, 30), c(11, 20),
                                                        c(21, 30), c(31, 40)),
-                                ncomps = c(3, 3)) {
+                                ncomps = 3L) {
+  csp_type <- match.arg(csp_type, c("FBCSP", "FBCSSP"))
+  if (!is.numeric(ncomps) || !length(ncomps) ||
+      length(ncomps) > (if (csp_type == "FBCSSP") 2L else 1L) ||
+      !all(vapply(ncomps, .is_positive_intish_scalar, logical(1)))) {
+    stop("Use a positive integer for `ncomps`, or two counts for FBCSSP.")
+  }
   # Stage-1 FBCSP is needed in both paths; FBCSSP consumes its output directly
   # (its stage-detection branch reuses the stage-1 result without recomputing).
   stage1 <- FBCSP(data_list = data_train,
@@ -156,22 +186,20 @@ prepare_csp_filters <- function(data_train, labels_train,
                   fs = fs,
                   frequency_bands = frequency_bands,
                   channels = channels,
-                  ncomps = ncomps)
+                  ncomps = ncomps[1L])
   if (csp_type == "FBCSP") {
     list(pattern = stage1$pattern, filter = stage1$filter)
-  } else if (csp_type == "FBCSSP") {
+  } else {
     stage2 <- FBCSSP(stage1,
                      labels_train,
                      fs = fs,
                      frequency_bands = frequency_bands,
                      channels = channels,
-                     ncomps1 = ncomps,
-                     ncomps2 = ncomps)
+                     ncomps1 = ncomps[1L],
+                     ncomps2 = ncomps[length(ncomps)])
     list(pattern = stage2$pattern,
          filter  = stage2$filter,
          filter2 = stage2$filter2)
-  } else {
-    stop("Invalid csp_type. Choose either 'FBCSP' or 'FBCSSP'.")
   }
 }
 
@@ -183,7 +211,8 @@ prepare_csp_filters <- function(data_train, labels_train,
 #' @param frequency_bands List of pass bands.
 #' @param channels Optional channel subset.
 #' @param ncomps Components per band.
-#' @return List with per-band filters, projected patterns, features, and eigen ratios.
+#' @return List with per-band filters, projected patterns, log sample variances
+#'   (one row per trial), and eigen ratios.
 #' @export
 FBCSP <- function(data_list, labels, fs,
                   frequency_bands,
@@ -191,23 +220,17 @@ FBCSP <- function(data_list, labels, fs,
   stopifnot(is.list(data_list))
   ntrials <- length(data_list)
   nbands <- length(frequency_bands)
-  nchannels <- ncol(data_list[[1]])
-  if (!is.null(channels) && !setequal(channels, 1:nchannels)) {
-    data_list <- lapply(data_list, function(x) x[, channels, drop = FALSE])
-  }
+  data_list <- .apply_channel_subset(data_list, channels)
   # Design Butterworth band filters once and reuse them across all trials; the
   # coefficients depend only on (fs, order, band), so the previous per-trial
   # design inside `freqBank` was pure overhead on the FBCSP hot path.
-  band_filters <- lapply(
-    frequency_bands,
-    function(band) gsignal::butter(3, band / (fs / 2), type = "pass")
-  )
+  band_filters <- build_bandpass_bank(fs, frequency_bands, order = 3L)
   filtered_data_list <- lapply(data_list, function(trial) {
     lapply(band_filters, gsignal::filtfilt, x = trial)
   })
   filtered_data_list <- unlist(filtered_data_list, recursive = FALSE)
   dim(filtered_data_list) <- c(nbands, ntrials)
-  spatial_filter <- feature <- var_ratio <- vector("list", nbands)
+  spatial_filter <- var_ratio <- vector("list", nbands)
   pattern <- vector("list", ntrials * nbands)
   dim(pattern) <- c(ntrials, nbands)
 
@@ -216,16 +239,8 @@ FBCSP <- function(data_list, labels, fs,
     CSP <- multiclass_csp(filtered_data_list[b, ], labels, ncomps)
     spatial_filter[[b]] <- CSP$filter
     pattern[, b] <- CSP$pattern
-    var_csp <- sapply(CSP$pattern, function(x) {
-      if (is.complex(x)) x <- Mod(x)
-      storage.mode(x) <- "double"
-      pmax(colMeans(x^2), 1e-8)
-    })
-    feature[[b]] <- log(t(var_csp))
     var_ratio[[b]] <- CSP$var_ratio
   }
-
-  feature <- do.call(cbind, feature)
 
   spatial_pattern <- vector("list", ntrials)
   for (trial in 1:ntrials) {
@@ -235,12 +250,15 @@ FBCSP <- function(data_list, labels, fs,
   return(list(
     filter  = spatial_filter,
     pattern = spatial_pattern,
-    feature = feature,
+    feature = extract_logvar_features(spatial_pattern),
     var_ratio = var_ratio
   ))
 }
 
-#' Train two-stage Filter Bank Common Sparse Spatial Pattern filters.
+#' Train two-stage filter-bank CSP filters.
+#'
+#' The second CSP operates on concatenated band projections. Each returned
+#' per-band filter incorporates its block of the second-stage projection.
 #'
 #' @param data_list Raw trial list or a precomputed first-stage FBCSP object.
 #' @param labels Trial labels.
@@ -249,7 +267,8 @@ FBCSP <- function(data_list, labels, fs,
 #' @param channels Optional channel subset.
 #' @param ncomps1 Components for stage-1 (per band).
 #' @param ncomps2 Components for stage-2 (across concatenated stage-1 outputs).
-#' @return List with combined filters, second-stage filter, projected patterns, and features.
+#' @return List with combined filters, second-stage filter, projected patterns,
+#'   log sample variances (one row per trial), and eigen ratios.
 #' @export
 FBCSSP <- function(data_list, labels, fs = NULL, frequency_bands,
                    channels = NULL, ncomps1 = 2, ncomps2 = 2)
@@ -261,34 +280,22 @@ FBCSSP <- function(data_list, labels, fs = NULL, frequency_bands,
     FBCSP(data_list, labels, fs, frequency_bands, channels, ncomps1)
   }
   stage2 <- multiclass_csp(stage1$pattern, labels, ncomps2)
-  ncomps1 <- ncol(stage1$filter[[1]])
-  ncomps2 <- ncol(stage2$filter)
+  # Different bands can have different effective ranks.
+  offsets <- c(0L, cumsum(vapply(stage1$filter, ncol, integer(1))))
   nbands <- length(stage1$filter)
   combined_filter <- vector("list", nbands)
 
   for (b in 1:nbands) {
     # Compose first-stage band filter with its corresponding stage-2 block.
-    idx <- seq((b - 1) * ncomps1 + 1, b * ncomps1)
+    idx <- seq.int(offsets[b] + 1L, offsets[b + 1L])
     combined_filter[[b]] <- stage1$filter[[b]] %*% stage2$filter[idx, , drop = FALSE]
   }
-
-  combined_pattern <- stage2$pattern
-  var_csp <- sapply(
-    combined_pattern,
-    function(mat) {
-      if (is.complex(mat)) mat <- Mod(mat)
-      storage.mode(mat) <- "double"
-      pmax(colMeans(mat^2), 1e-8)
-    }
-  )
-
-  combined_feature <- log(t(var_csp))
 
   return(list(
     filter    = combined_filter,
     filter2   = stage2$filter,
-    pattern   = combined_pattern,
-    feature   = combined_feature,
+    pattern   = stage2$pattern,
+    feature   = extract_logvar_features(stage2$pattern),
     var_ratio = stage2$var_ratio
   ))
 }
