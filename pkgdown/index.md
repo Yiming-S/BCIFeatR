@@ -12,6 +12,12 @@
 
 Each point is one trial. The classes overlap in channel log variance and separate after CSP projection in this simulation. The axes use different ranges. The quick start below generates both sets of points.
 
+## Cross-session benchmarks
+
+<!-- benchmarks -->
+
+[Compare all 20 methods on both datasets](benchmarks.html) by accuracy, balanced accuracy, training time or prediction time.
+
 ## Installation
 
 <!-- install -->

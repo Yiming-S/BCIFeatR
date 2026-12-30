@@ -1,0 +1,149 @@
+/* The pkgdown article column can be narrower than the viewport. */
+#benchmark-results {
+  container: results / inline-size;
+  margin-block: 1rem 1.75rem;
+  color: var(--bs-body-color);
+  font-variant-numeric: tabular-nums;
+  --bench-accent: #087565;
+  --bench-track: #d6eae7;
+}
+[data-bs-theme="dark"] #benchmark-results {
+  --bench-accent: #72dece;
+  --bench-track: #234b48;
+}
+#benchmark-results .bench-controls {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10.25rem), 1fr));
+  gap: .8rem;
+  padding: 1rem;
+  border: 1px solid var(--bs-border-color);
+  border-radius: .55rem;
+  background: var(--bs-tertiary-bg);
+}
+#benchmark-results label {
+  font-size: .85rem;
+  font-weight: 600;
+}
+#benchmark-results select {
+  margin-top: .25rem;
+  min-height: 2.25rem;
+  cursor: pointer;
+}
+#benchmark-results .bench-info {
+  margin: 1rem 0 .25rem;
+  font-size: .95rem;
+  font-weight: 600;
+}
+#benchmark-results :is(.bench-key, .bench-sd, .bench-mobile) {
+  font-size: .82rem;
+  font-weight: 400;
+  color: var(--bs-secondary-color);
+}
+#benchmark-results .bench-table {
+  margin-bottom: .75rem;
+  overflow-x: auto;
+}
+#benchmark-results table {
+  display: table;
+  border-collapse: collapse;
+  width: 100%;
+  font-size: .9rem;
+  line-height: 1.35;
+}
+#benchmark-results :is(th, td) {
+  padding: .55rem .6rem;
+  text-align: right;
+  vertical-align: middle;
+  border-bottom: 1px solid var(--bs-border-color);
+  white-space: nowrap;
+}
+#benchmark-results th:first-child {
+  font-weight: 600;
+  text-align: left;
+}
+#benchmark-results thead th {
+  font-size: .85rem;
+  font-weight: 600;
+  white-space: normal;
+}
+#benchmark-results :is(thead, tbody tr:hover) {
+  background: var(--bs-tertiary-bg);
+}
+#benchmark-results .bench-score {
+  font-weight: 600;
+  color: var(--bench-accent);
+}
+@container results (min-width: 40rem) {
+  #benchmark-results .bench-score {
+    width: 30%;
+  }
+}
+#benchmark-results .bench-track {
+  display: block;
+  height: .25rem;
+  margin-top: .35rem;
+  border-radius: 1rem;
+  background: var(--bench-track);
+}
+#benchmark-results .bench-track > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--bench-accent);
+}
+#benchmark-results .bench-time .bench-sd {
+  display: block;
+}
+#benchmark-results .bench-mobile {
+  display: none;
+}
+
+@container results (max-width: 36rem) {
+  #benchmark-results .bench-controls {
+    grid-template-columns: 1fr;
+    gap: .6rem;
+    padding: .7rem;
+  }
+  #benchmark-results label {
+    display: grid;
+    grid-template-columns: 4.75rem minmax(0, 1fr);
+    align-items: center;
+  }
+  #benchmark-results select {
+    margin: 0;
+    font-size: 1rem;
+  }
+  #benchmark-results :is(table, tbody, .bench-mobile) {
+    display: block;
+  }
+  #benchmark-results thead {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+  #benchmark-results tbody tr {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    align-items: center;
+    gap: .45rem 0;
+    border-top: 1px solid var(--bs-border-color);
+    padding: .75rem 0;
+  }
+  #benchmark-results tbody :is(td, th) {
+    grid-column: span 3;
+    padding: 0;
+    border: 0;
+  }
+  #benchmark-results .bench-time {
+    grid-column: span 2;
+    text-align: center;
+  }
+  #benchmark-results .bench-score + .bench-time {
+    text-align: left;
+  }
+  #benchmark-results .bench-time:last-child {
+    text-align: right;
+  }
+}

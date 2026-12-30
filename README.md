@@ -1,6 +1,6 @@
 # BCIFeatR
 
-[Documentation](https://yiming-s.github.io/BCIFeatR/) · [Method selection](https://yiming-s.github.io/BCIFeatR/ALGORITHM_SELECTION_GUIDE.html) · [EEG tutorial](https://yiming-s.github.io/BCIFeatR/articles/mi-decoding.html) · [Function reference](https://yiming-s.github.io/BCIFeatR/reference/)
+[Documentation](https://yiming-s.github.io/BCIFeatR/) · [Method selection](https://yiming-s.github.io/BCIFeatR/ALGORITHM_SELECTION_GUIDE.html) · [Benchmarks](https://yiming-s.github.io/BCIFeatR/benchmarks.html) · [EEG tutorial](https://yiming-s.github.io/BCIFeatR/articles/mi-decoding.html) · [Function reference](https://yiming-s.github.io/BCIFeatR/reference/)
 
 <p align="center">
   <img src="man/figures/bcifeatr-cover.svg" alt="BCIFeatR cover: EEG trials flow into feature families and a unified train/test API" width="100%">
@@ -45,8 +45,8 @@ and their downstream classifiers when upgrading.
 - **BCI-oriented utilities** for shrinkage covariance estimation, filter banks,
   feature selection, lightweight classifiers, SimAM attention, and MCCA
   multi-view fusion.
-- **Real-data comparisons** on Zhou2016 and BNCI2014-004 motor-imagery data
-  using the original inputs and the same signals scaled by 10⁻⁶.
+- **[Cross-session benchmarks](#real-data-validation)** comparing 20 methods
+  on all 13 participants in Zhou2016 and BNCI2014-004.
 
 ## Installation
 
@@ -223,17 +223,61 @@ fit <- feat_ex_train(
 
 ## Real-data validation
 
-The historical cross-session benchmark used Zhou2016 and BNCI2014-004.
-The following results predate the 0.3.5–0.4.0 changes. Values are mean
-balanced accuracy and between-subject standard deviation.
+**BCIFeatR 0.4.0** · [Interactive results](https://yiming-s.github.io/BCIFeatR/benchmarks.html) · [Summary CSV](benchmarks/defaults-0.4.0/summary.csv) · [Protocol and code](benchmarks/defaults-0.4.0/)
 
-| Dataset | Protocol | Best method | Best balanced accuracy |
-|---|---|---:|---:|
-| Zhou2016, 4 subjects, 14 channels | leave-one-session-out | CSP | 0.81 +/- 0.09 |
-| BNCI2014-004, 9 subjects, 3 channels | train T-sessions, test E-sessions | FBCSP | 0.76 +/- 0.12 |
+We classified left versus right hand motor imagery in held-out sessions
+from the same participant. Each method made 3,440 test predictions across 21 folds.
 
-See the [historical report](benchmarks/BCIFeatR_realdata_report.md)
-for the previous protocol and results.
+- **Zhou2016** included all 4 participants and 14 EEG channels. Each of three
+  sessions served once as the test set, giving 1,199 test trials.
+- **BNCI2014-004** included all 9 participants and 3 EEG channels. We trained
+  on sessions 1–3 and tested on sessions 4–5 together, giving 2,241 test trials.
+
+Values are **mean ± sample SD across participants**. We averaged each
+participant's folds first and gave each participant equal weight. Accuracy
+is the percentage of correct predictions. Time covers training and batch
+prediction for one fold on an Apple M3 Ultra. Bold marks the highest mean
+accuracy and shortest mean time in each dataset.
+
+<!-- benchmark table -->
+
+| Method | Zhou accuracy (%) | Zhou time (s) | BNCI accuracy (%) | BNCI time (s) |
+|:--|--:|--:|--:|--:|
+| `FBCSP` | **86.75 ± 3.51** | 8.957 ± 0.419 | 75.12 ± 13.92 | 3.478 ± 0.351 |
+| `RW_FBCSP` | 81.96 ± 8.95 | 17.239 ± 0.750 | 73.50 ± 14.44 | 7.967 ± 0.798 |
+| `CSP` | 81.40 ± 8.74 | 0.100 ± 0.005 | 73.36 ± 14.83 | 0.040 ± 0.006 |
+| `FB_TS` | 80.84 ± 3.40 | 5.952 ± 0.288 | 74.75 ± 12.36 | 2.391 ± 0.249 |
+| `bandpower` | 80.64 ± 6.10 | 5.267 ± 0.224 | 74.85 ± 12.42 | 2.152 ± 0.213 |
+| `TWSB` | 79.62 ± 3.40 | 16.157 ± 0.748 | 75.33 ± 13.33 | 6.065 ± 0.444 |
+| `MDM` | 77.71 ± 7.30 | 0.195 ± 0.006 | 73.35 ± 13.83 | 0.087 ± 0.009 |
+| `FBCSSP` | 77.02 ± 18.34 | 8.947 ± 0.428 | 74.06 ± 14.17 | 3.543 ± 0.387 |
+| `CSP + MSVAR` | 76.17 ± 9.02 | 19.021 ± 0.945 | 68.37 ± 14.02 | 27.560 ± 3.054 |
+| `Hjorth` | 76.04 ± 6.69 | 0.138 ± 0.009 | 73.91 ± 12.21 | 0.071 ± 0.009 |
+| `logvar` | 75.46 ± 8.83 | **0.037 ± 0.002** | 71.83 ± 14.52 | **0.017 ± 0.002** |
+| `ACM_TS` | 74.88 ± 9.14 | 0.435 ± 0.019 | 75.79 ± 13.05 | 0.121 ± 0.013 |
+| `Riemannian` | 74.57 ± 12.00 | 0.137 ± 0.007 | 73.78 ± 14.10 | 0.066 ± 0.007 |
+| `TS` | 74.57 ± 12.00 | 0.136 ± 0.009 | 73.78 ± 14.10 | 0.066 ± 0.006 |
+| `MF` | 74.52 ± 7.80 | 2.246 ± 0.344 | 72.83 ± 13.97 | 0.710 ± 0.118 |
+| `MSVAR (direct)` | 71.24 ± 10.85 | 33.845 ± 1.558 | 63.11 ± 13.04 | 27.727 ± 2.893 |
+| `MSVAR + LDA` | 67.22 ± 14.98 | 35.405 ± 1.610 | 62.84 ± 11.44 | 29.254 ± 3.315 |
+| `MVAR` | 66.37 ± 5.39 | 1.170 ± 0.051 | **76.03 ± 12.98** | 0.213 ± 0.022 |
+| `logvar_pca` | 63.50 ± 16.62 | 0.326 ± 0.011 | 57.00 ± 6.81 | 0.098 ± 0.010 |
+| `ATM` | 57.88 ± 1.45 | 0.195 ± 0.014 | 61.51 ± 7.03 | 0.098 ± 0.008 |
+
+<!-- end benchmark table -->
+
+All 16 feature methods use the same shrinkage LDA. MDM, MF, direct MSVAR
+and CSP + MSVAR classify trials directly. We used the 0.4.0 defaults for
+all optional arguments, including equal trial weights for `RW_FBCSP`.
+Required inputs included 250 Hz, four bands for FBCSP, FBCSSP and bandpower,
+and 6 or 3 components for PCA on Zhou or BNCI, respectively.
+
+The original preprocessing attenuates frequencies above 35 Hz on Zhou
+and 32 Hz on BNCI, limiting the signal in the default 30–45 Hz band of
+`RW_FBCSP`. The [interactive table](https://yiming-s.github.io/BCIFeatR/benchmarks.html)
+also reports balanced accuracy and separate training and prediction times.
+
+The [historical report](benchmarks/BCIFeatR_realdata_report.md) covers earlier versions.
 
 ## Testing
 

@@ -29,6 +29,13 @@ provides the placeholders for the version, installation and example code.
 The site lives in `docs/`. Legacy preview links under `dev/` point to the
 corresponding current pages.
 
+The [benchmark directory](../benchmarks/defaults-0.4.0/) contains the measured
+0.4.0 results. The build uses `summary.csv` for the home page, the static
+comparison and the sortable viewer. It checks that the README table matches
+the CSV. After a verified rerun, regenerate that table with
+`Rscript --vanilla benchmarks/defaults-0.4.0/render.R --write`.
+Publishing documentation does not rerun the EEG experiments.
+
 For local comparison only, use `Rscript --vanilla pkgdown/build-pages.R origin/main --preview`
 when the working tree contains a newer package version than `origin/main`.
 This produces a separate preview under `docs/dev/`. The public workflow

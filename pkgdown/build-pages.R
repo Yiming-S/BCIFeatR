@@ -22,6 +22,8 @@ local <- version_of(".")
 if (preview) stopifnot(package_version(local) > package_version(published))
 url <- sub("/$", "", yaml::read_yaml("_pkgdown.yml")$url)
 out <- file.path(work, "docs")
+source("benchmarks/defaults-0.4.0/render.R")
+check_benchmark_readme()
 
 # Keep each search confined to its own version. Redirect stubs sometimes
 # contribute empty entries with no path to pkgdown 2.1.1's search index.
@@ -45,7 +47,11 @@ finish_site <- function(dir, base) {
   writeLines(c('<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
                sprintf("<url><loc>%s</loc></url>", c(base, setdiff(urls, base))),
                "</urlset>"), path)
-  for (page in c("index.html", "ALGORITHM_SELECTION_GUIDE.html")) {
+  assets <- file.path(dir, "benchmarks")
+  dir.create(assets, showWarnings = FALSE)
+  stopifnot(file.copy(c(benchmark_csv, "pkgdown/benchmark.js", "pkgdown/benchmark.css"),
+                      assets, overwrite = TRUE))
+  for (page in c("index.html", "ALGORITHM_SELECTION_GUIDE.html", "benchmarks.html")) {
     path <- file.path(dir, page)
     doc <- xml2::read_html(path, options = c("RECOVER", "NOERROR", "NOWARNING"))
     head <- xml2::xml_find_first(doc, "//head")
@@ -58,9 +64,17 @@ finish_site <- function(dir, base) {
         xml2::xml_add_parent(figure, "a", href = xml2::xml_attr(figure, "src"))
       }
     } else {
-      # The guide comes from this site template, not the archived package.
+      # These pages come from the site templates in pkgdown/.
       xml2::xml_remove(xml2::xml_find_all(doc,
-        "//small[.//a[contains(@href,'/ALGORITHM_SELECTION_GUIDE.md')]]"))
+        sprintf("//small[.//a[contains(@href,'/%s')]]", sub("[.]html$", ".md", page))))
+      if (page == "benchmarks.html") {
+        panel <- xml2::xml_find_all(doc, "//*[@id='benchmark-results']")
+        static_rows <- xml2::xml_find_all(doc, "//*[@id='benchmark-fallback']//tbody/tr")
+        stopifnot(length(panel) == 1L, length(static_rows) == 20L,
+                  xml2::xml_attr(panel, "data-summary") == "benchmarks/summary.csv")
+        xml2::xml_add_child(head, "link", rel = "stylesheet", href = "benchmarks/benchmark.css")
+        xml2::xml_add_child(head, "script", src = "benchmarks/benchmark.js", defer = "defer")
+      }
       summary <- xml2::xml_text(xml2::xml_find_first(doc, "(//main//p)[1]"), trim = TRUE)
       xml2::xml_remove(xml2::xml_find_all(head, "./meta[@name='description' or @property='og:description']"))
       xml2::xml_add_child(head, "meta", name = "description", content = summary)
@@ -99,11 +113,15 @@ build <- function(src, dev = FALSE) {
     override$navbar <- list(components = list(versions = switcher))
   }
   home[home == "<!-- install -->"] <- install
+  home[home == "<!-- benchmarks -->"] <- benchmark_highlights()
   home[home == "<!-- example -->"] <- paste(readLines("pkgdown/quick-start.R"), collapse = "\n")
   dir.create(file.path(src, "pkgdown"))
   stopifnot(file.copy(c("_pkgdown.yml", "pkgdown/ALGORITHM_SELECTION_GUIDE.md"), src),
             file.copy("pkgdown/extra.css", file.path(src, "pkgdown")))
   writeLines(home, file.path(src, "pkgdown/index.md"))
+  comparison <- readLines("pkgdown/benchmarks.md")
+  comparison[comparison == "<!-- benchmark table -->"] <- paste(benchmark_table(), collapse = "\n")
+  writeLines(comparison, file.path(src, "benchmarks.md"))
 
   # Render the figure and all examples with the same package in an isolated library.
   withr::local_temp_libpaths()
@@ -121,7 +139,9 @@ build <- function(src, dev = FALSE) {
   finish_site(pkg$dst_path, paste0(url, if (dev) "/dev/" else "/"))
   required <- c("index.html", "reference/index.html", "reference/csp_msvar_train.html",
                 "articles/mi-decoding.html", "reference/figures/csp-example.svg",
-                "ALGORITHM_SELECTION_GUIDE.html", "news/index.html", "authors.html")
+                "ALGORITHM_SELECTION_GUIDE.html", "news/index.html", "authors.html",
+                "benchmarks.html", "benchmarks/summary.csv", "benchmarks/benchmark.js",
+                "benchmarks/benchmark.css")
   if (package_version(version_of(src)) >= "0.4.0") {
     required <- c(required, "reference/filter_bank_features.html",
                   "reference/mf_train.html", "reference/predict.mf.html")

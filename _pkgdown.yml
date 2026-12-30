@@ -9,12 +9,15 @@ authors:
 
 navbar:
   structure:
-    left: [guide, reference, news, versions]
+    left: [guide, benchmarks, reference, news, versions]
     right: [search, github]
   components:
     guide:
       text: Method selection
       href: ALGORITHM_SELECTION_GUIDE.html
+    benchmarks:
+      text: Benchmarks
+      href: benchmarks.html
 
 home:
   title: EEG feature extraction in R
