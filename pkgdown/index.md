@@ -6,7 +6,7 @@
 
 **BCIFeatR is an R package for EEG feature extraction in brain–computer interfaces (BCIs).** Fit spatial filters, measure band power or model temporal dynamics on training trials. Apply the fitted transform to new trials with the same channel order.
 
-[Install](#installation) · [Quick start](#quick-start) · [EEG tutorial](articles/mi-decoding.html) · [Methods](#methods) · [Method selection](ALGORITHM_SELECTION_GUIDE.html) · [R reference](reference/index.html) · [Citation](authors.html#citation)
+[Install](#installation) · [Quick start](#quick-start) · [EEG tutorial](articles/mi-decoding.html) · [Methods](#methods) · [Method selection](ALGORITHM_SELECTION_GUIDE.html) · [R reference](reference/index.html) · [Citation](authors.html#citation) · [Project page](https://yimings.com.cn/portfolio/2026-r-package-bcifeatr/)
 
 ![The same 12 simulated test trials before and after common spatial patterns (CSP) projection.](man/figures/csp-example.svg)
 
@@ -58,10 +58,14 @@ Use [the selection guide](ALGORITHM_SELECTION_GUIDE.html) to choose among 13 val
 
 The [EEG tutorial](articles/mi-decoding.html) walks through signal simulation, feature extraction, classification and feature fusion. For cross-session evaluation, hold out an entire session before fitting the transform. Choose parameters within the training sessions.
 
-To compare feature distributions across recording sessions, see [DA4BCI](https://yiming-s.github.io/DA4BCI/). For whitening EEG trials, see [eegwhiten](https://yiming-s.github.io/eegwhiten/).
+**Choosing a representation.** Use `TS` to compare tangent-space features with CSP or band power on the same trials. For optional whitening or direct control over the covariance reference, see [eegwhiten](https://yiming-s.github.io/eegwhiten/) and its [tangent-space example](https://yiming-s.github.io/eegwhiten/articles/eeg-tangent-space.html).
+
+**Comparing sessions.** Keep one row per trial and the same feature columns in both sessions. Use [DA4BCI for R](https://yiming-s.github.io/DA4BCI/) or [DA4BCI for Python](https://yiming-s.github.io/DA4BCI-Python/) to measure the shift and align the features. Compare predictions with and without alignment on the same held-out trials.
+
+[Follow the cross-session classification tutorial in R](https://yimings.com.cn/eeg-cross-session-classification-in-r/) to see how the three packages work together.
 
 ## Author and citation
 
 [Yiming Shen](https://yimings.com.cn/) maintains BCIFeatR. Use `citation("BCIFeatR")` for the installed version or copy the [BibTeX entry](authors.html#citation).
 
-[Project page](https://yimings.com.cn/portfolio/2026-r-package-bcifeatr/) · [Version history](news/index.html) · [Report an issue](https://github.com/Yiming-S/BCIFeatR/issues)
+[Version history](news/index.html) · [Report an issue](https://github.com/Yiming-S/BCIFeatR/issues)
